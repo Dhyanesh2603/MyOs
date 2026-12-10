@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { AppManifest, AppProps } from '@contracts/app';
 import { useVFSStore } from '@core/vfs/vfsStore';
+import { useWindowStore } from '@core/window/windowStore';
 import { useNotificationStore } from '@core/notifications/notificationStore';
 import { soundEngine } from '@core/audio/soundEngine';
 
@@ -36,9 +37,17 @@ const COLOR_SWATCHES = [
   '#64748b', // slate
 ];
 
-export const PaintApp: React.FC<AppProps> = () => {
+export const PaintApp: React.FC<AppProps> = ({ windowId, initialData }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const loadedFilePathRef = useRef<string | null>(null);
+
+  const customState = useWindowStore(
+    (state) => state.windows[windowId]?.customState as { initialData?: { filePath?: string } } | undefined
+  );
+  const initialFilePath =
+    (initialData as { filePath?: string } | undefined)?.filePath ??
+    customState?.initialData?.filePath;
 
   const [tool, setTool] = useState<Tool>('pen');
   const [color, setColor] = useState<string>('#6366f1');
@@ -54,7 +63,7 @@ export const PaintApp: React.FC<AppProps> = () => {
   const startCoordRef = useRef<{ x: number; y: number } | null>(null);
   const previewSnapshotRef = useRef<ImageData | null>(null);
 
-  const { writeFile } = useVFSStore();
+  const { readFile, writeFile } = useVFSStore();
   const { notify } = useNotificationStore();
 
   /**
@@ -124,6 +133,63 @@ export const PaintApp: React.FC<AppProps> = () => {
 
     return () => observer.disconnect();
   }, [handleResize]);
+
+  // Load initial image file from VFS when launched via "Open With Onyx Paint"
+  useEffect(() => {
+    if (!initialFilePath || loadedFilePathRef.current === initialFilePath) return;
+
+    let cancelled = false;
+    loadedFilePathRef.current = initialFilePath;
+
+    readFile(initialFilePath)
+      .then((content) => {
+        if (cancelled) return;
+        const src = content.startsWith('data:image')
+          ? content
+          : initialFilePath.toLowerCase().endsWith('.svg')
+            ? `data:image/svg+xml;utf8,${encodeURIComponent(content)}`
+            : content;
+
+        const img = new Image();
+        img.onload = () => {
+          if (cancelled) return;
+          handleResize();
+          const canvas = canvasRef.current;
+          if (!canvas) return;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          const scale = Math.min(
+            canvas.width / Math.max(1, img.naturalWidth),
+            canvas.height / Math.max(1, img.naturalHeight),
+            1
+          );
+          const drawWidth = img.naturalWidth * scale;
+          const drawHeight = img.naturalHeight * scale;
+          const offsetX = (canvas.width - drawWidth) / 2;
+          const offsetY = (canvas.height - drawHeight) / 2;
+
+          ctx.drawImage(img, offsetX, offsetY, drawWidth, drawHeight);
+
+          const snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          setUndoStack([snapshot]);
+          setRedoStack([]);
+        };
+        img.src = src;
+      })
+      .catch(() => {
+        if (!cancelled) {
+          loadedFilePathRef.current = null;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialFilePath, readFile, handleResize]);
 
   /**
    * Precise coordinate calculation based on canvas bounding rect & actual buffer resolution

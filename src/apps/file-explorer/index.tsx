@@ -24,17 +24,66 @@ import {
   FolderSync,
   Plus,
   X,
+  Code2,
+  Palette,
+  Globe,
+  ExternalLink,
+  FolderOpen,
 } from 'lucide-react';
 import type { AppManifest, AppProps } from '@contracts/app';
 import type { VFSNode } from '@contracts/vfs';
 import { useVFSStore } from '@core/vfs/vfsStore';
 import { useWindowStore } from '@core/window/windowStore';
+import { useProcessStore } from '@core/process/processStore';
 import { openVFSFile } from '@core/vfs/fileAssociations';
 import { downloadVFSToPC, importHostFileToVFS } from '@core/vfs/hostBridge';
 import { normalizePath } from '@core/vfs/vfsService';
 import { useQuickLookStore } from '@core/quicklook/quickLookStore';
 import { useBatchRenamerStore } from '@core/vfs/batchRenamerStore';
 import { useDeviceStorageStore } from '@core/vfs/deviceStorage';
+
+interface OpenWithOption {
+  appId: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const OPEN_WITH_APPS: Record<string, OpenWithOption> = {
+  notes: { appId: 'notes', label: 'Notes', icon: FileText },
+  'code-editor': { appId: 'code-editor', label: 'Code Editor', icon: Code2 },
+  gallery: { appId: 'gallery', label: 'Gallery', icon: ImageIcon },
+  paint: { appId: 'paint', label: 'Onyx Paint', icon: Palette },
+  browser: { appId: 'browser', label: 'Onyx Browser', icon: Globe },
+  music: { appId: 'music', label: 'Music', icon: MusicIcon },
+};
+
+function getOpenWithOptions(filePath: string): OpenWithOption[] {
+  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+  let ids: string[];
+
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'ico'].includes(ext)) {
+    ids = ['gallery', 'paint', 'browser'];
+  } else if (ext === 'svg') {
+    ids = ['gallery', 'paint', 'browser', 'code-editor'];
+  } else if (['html', 'htm'].includes(ext)) {
+    ids = ['browser', 'code-editor', 'notes'];
+  } else if (['mp3', 'wav', 'ogg', 'flac', 'm4a'].includes(ext)) {
+    ids = ['music'];
+  } else if (
+    ['ts', 'tsx', 'js', 'jsx', 'json', 'css', 'scss', 'sh', 'bash', 'yml', 'yaml', 'env', 'py', 'xml'].includes(
+      ext
+    )
+  ) {
+    ids = ['code-editor', 'notes', 'browser'];
+  } else {
+    // Text, markdown, logs, and generic files
+    ids = ['notes', 'code-editor', 'browser'];
+  }
+
+  return ids
+    .map((id) => OPEN_WITH_APPS[id])
+    .filter((opt): opt is OpenWithOption => Boolean(opt));
+}
 
 const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
   const { nodes, mkdir, writeFile, deleteNode } = useVFSStore();
@@ -49,6 +98,38 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
   const [historyIdx, setHistoryIdx] = useState<number>(0);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    node: VFSNode;
+  } | null>(null);
+
+  const openNodeContextMenu = (e: React.MouseEvent, node: VFSNode) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedPath(node.path);
+    const menuWidth = 224;
+    const menuHeight = node.type === 'file' ? 320 : 150;
+    const clampedX = Math.max(8, Math.min(e.clientX, window.innerWidth - menuWidth - 8));
+    const clampedY = Math.max(8, Math.min(e.clientY, window.innerHeight - menuHeight - 8));
+    setContextMenu({ x: clampedX, y: clampedY, node });
+  };
+
+  React.useEffect(() => {
+    if (!contextMenu) return;
+    const closeMenu = () => setContextMenu(null);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('mousedown', closeMenu);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [contextMenu]);
 
   const navigateTo = (path: string) => {
     const normalized = normalizePath(path);
@@ -538,6 +619,7 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
                       e.stopPropagation();
                       handleOpenNode(node);
                     }}
+                    onContextMenu={(e) => openNodeContextMenu(e, node)}
                     className={`flex flex-col items-center gap-2 rounded-xl p-3 cursor-pointer transition-all border ${
                       isSelected
                         ? 'bg-white/15 border-white/25 text-white shadow-md'
@@ -590,6 +672,7 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
                         e.stopPropagation();
                         handleOpenNode(node);
                       }}
+                      onContextMenu={(e) => openNodeContextMenu(e, node)}
                       className={`grid grid-cols-12 items-center py-2 px-1.5 cursor-pointer transition-colors ${
                         isSelected
                           ? 'bg-white/10 text-white font-medium'
@@ -627,6 +710,123 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
           <span>{selectedPath ? selectedPath : currentPath}</span>
         </footer>
       </main>
+
+      {/* Right-Click File & Folder Context Menu with Open With... */}
+      {contextMenu && (
+        <div
+          data-context-menu="true"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-[9600] w-56 rounded-xl border border-white/15 bg-[#12141c]/95 backdrop-blur-xl p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.75)] text-xs text-neutral-100 select-none"
+        >
+          <div className="px-2.5 py-1.5 border-b border-white/[0.08] mb-1">
+            <div className="truncate font-semibold text-white text-[11px]">
+              {contextMenu.node.name}
+            </div>
+            <div className="font-mono text-[9px] text-neutral-400">
+              {contextMenu.node.type === 'directory' ? 'Folder' : `${contextMenu.node.size}B`}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              handleOpenNode(contextMenu.node);
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/[0.08] transition-colors cursor-pointer"
+          >
+            {contextMenu.node.type === 'directory' ? (
+              <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+            ) : (
+              <ExternalLink className="h-3.5 w-3.5 text-neutral-300" />
+            )}
+            <span className="font-medium">
+              {contextMenu.node.type === 'directory' ? 'Open Folder' : 'Open'}
+            </span>
+          </button>
+
+          {contextMenu.node.type === 'file' && (
+            <>
+              <div className="my-1 border-t border-white/[0.08] pt-1">
+                <div className="px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider text-neutral-400 font-semibold">
+                  Open With...
+                </div>
+                {getOpenWithOptions(contextMenu.node.path).map((opt) => {
+                  const Icon = opt.icon;
+                  return (
+                    <button
+                      key={opt.appId}
+                      type="button"
+                      onClick={() => {
+                        useProcessStore
+                          .getState()
+                          .launchApp(opt.appId, { filePath: contextMenu.node.path });
+                        setContextMenu(null);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/[0.08] transition-colors cursor-pointer"
+                    >
+                      <Icon className="h-3.5 w-3.5 text-neutral-300" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="my-1 border-t border-white/[0.08] pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    useQuickLookStore.getState().openQuickLook(contextMenu.node.path);
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/[0.08] transition-colors cursor-pointer"
+                >
+                  <Eye className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Quick Look</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadVFSToPC(contextMenu.node.path);
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/[0.08] transition-colors cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Export to PC</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          <div className="mt-1 border-t border-white/[0.08] pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                useBatchRenamerStore.getState().openRenamer([contextMenu.node.path]);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/[0.08] transition-colors cursor-pointer"
+            >
+              <Tag className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Rename</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const targetPath = contextMenu.node.path;
+                setContextMenu(null);
+                void handleDelete(targetPath);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-rose-400" />
+              <span>Delete</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Hidden inputs for directory and file fallbacks */}
       <input
