@@ -17,10 +17,46 @@ import {
   BookOpen,
   ShieldCheck,
   AlertCircle,
+  Star,
+  History,
+  Trash2,
+  ChevronUp,
 } from 'lucide-react';
 import type { AppManifest, AppProps } from '@contracts/app';
 import { useVFSStore } from '@core/vfs/vfsStore';
 import { useDeviceStorageStore } from '@core/vfs/deviceStorage';
+import { useWindowStore } from '@core/window/windowStore';
+
+interface BrowserBookmark {
+  id: string;
+  name: string;
+  url: string;
+  createdAt: number;
+}
+
+interface BrowserHistoryItem {
+  id: string;
+  url: string;
+  displayUrl: string;
+  title: string;
+  visitedAt: number;
+}
+
+interface PersistedBrowserTab {
+  id: string;
+  title: string;
+  url: string;
+  displayUrl: string;
+  isReaderMode?: boolean;
+}
+
+interface PersistedBrowserState {
+  tabs: PersistedBrowserTab[];
+  activeTabId: string;
+  bookmarks: BrowserBookmark[];
+  history: BrowserHistoryItem[];
+  showBookmarksBar: boolean;
+}
 
 interface BrowserTab {
   id: string;
@@ -37,14 +73,128 @@ interface BrowserTab {
 }
 
 const DEFAULT_HOME_URL = 'https://www.google.com/webhp?igu=1';
+const BROWSER_STORAGE_KEY = 'onyx_browser_state_v1';
+const MAX_HISTORY_ITEMS = 200;
 
-const DEFAULT_BOOKMARKS = [
-  { name: 'Google', url: 'https://www.google.com/webhp?igu=1' },
-  { name: 'DuckDuckGo', url: 'https://html.duckduckgo.com/html/' },
-  { name: 'Wikipedia', url: 'https://en.wikipedia.org' },
-  { name: 'Hacker News', url: 'https://news.ycombinator.com' },
-  { name: 'Localhost:3000', url: 'http://localhost:3000' },
+const DEFAULT_BOOKMARKS: BrowserBookmark[] = [
+  { id: 'bm-google', name: 'Google', url: 'https://www.google.com/webhp?igu=1', createdAt: 1 },
+  { id: 'bm-ddg', name: 'DuckDuckGo', url: 'https://html.duckduckgo.com/html/', createdAt: 2 },
+  { id: 'bm-wiki', name: 'Wikipedia', url: 'https://en.wikipedia.org', createdAt: 3 },
+  { id: 'bm-hn', name: 'Hacker News', url: 'https://news.ycombinator.com', createdAt: 4 },
+  { id: 'bm-local', name: 'Localhost:3000', url: 'http://localhost:3000', createdAt: 5 },
 ];
+
+function createDefaultTab(id = 'tab-1'): BrowserTab {
+  return {
+    id,
+    title: 'Google',
+    url: DEFAULT_HOME_URL,
+    displayUrl: 'https://www.google.com',
+    history: [{ url: DEFAULT_HOME_URL, title: 'Google', isReaderMode: false }],
+    historyIdx: 0,
+    isLoading: false,
+    refreshKey: 0,
+    isReaderMode: false,
+    hasLoadError: false,
+  };
+}
+
+function normalizeBookmarkKey(url: string): string {
+  return url
+    .trim()
+    .replace(/[?&]igu=1/, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+}
+
+function loadPersistedBrowserState(): {
+  tabs: BrowserTab[];
+  activeTabId: string;
+  bookmarks: BrowserBookmark[];
+  history: BrowserHistoryItem[];
+  showBookmarksBar: boolean;
+} {
+  const fallbackTab = createDefaultTab('tab-1');
+  const fallback = {
+    tabs: [fallbackTab],
+    activeTabId: fallbackTab.id,
+    bookmarks: DEFAULT_BOOKMARKS,
+    history: [] as BrowserHistoryItem[],
+    showBookmarksBar: true,
+  };
+
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(BROWSER_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedBrowserState>;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+
+    const restoredTabs: BrowserTab[] = Array.isArray(parsed.tabs)
+      ? parsed.tabs
+          .filter(
+            (t): t is PersistedBrowserTab =>
+              Boolean(t && typeof t.id === 'string' && typeof t.url === 'string' && t.url.trim())
+          )
+          .slice(0, 20)
+          .map((t) => ({
+            id: t.id,
+            title: typeof t.title === 'string' && t.title ? t.title : 'Web',
+            url: t.url,
+            displayUrl: typeof t.displayUrl === 'string' && t.displayUrl ? t.displayUrl : t.url,
+            history: [{ url: t.url, title: t.title || 'Web', isReaderMode: Boolean(t.isReaderMode) }],
+            historyIdx: 0,
+            isLoading: false,
+            refreshKey: 0,
+            isReaderMode: Boolean(t.isReaderMode),
+            hasLoadError: false,
+          }))
+      : [];
+
+    const tabs = restoredTabs.length > 0 ? restoredTabs : [fallbackTab];
+    const activeTabId =
+      typeof parsed.activeTabId === 'string' && tabs.some((t) => t.id === parsed.activeTabId)
+        ? parsed.activeTabId
+        : tabs[0]!.id;
+
+    const bookmarks: BrowserBookmark[] = Array.isArray(parsed.bookmarks)
+      ? parsed.bookmarks.filter(
+          (b): b is BrowserBookmark =>
+            Boolean(b && typeof b.id === 'string' && typeof b.name === 'string' && typeof b.url === 'string')
+        )
+      : DEFAULT_BOOKMARKS;
+
+    const history: BrowserHistoryItem[] = Array.isArray(parsed.history)
+      ? parsed.history
+          .filter(
+            (h): h is BrowserHistoryItem =>
+              Boolean(
+                h &&
+                  typeof h.id === 'string' &&
+                  typeof h.url === 'string' &&
+                  typeof h.title === 'string' &&
+                  typeof h.visitedAt === 'number'
+              )
+          )
+          .slice(0, MAX_HISTORY_ITEMS)
+      : [];
+
+    const showBookmarksBar =
+      typeof parsed.showBookmarksBar === 'boolean' ? parsed.showBookmarksBar : true;
+
+    return { tabs, activeTabId, bookmarks, history, showBookmarksBar };
+  } catch {
+    return fallback;
+  }
+}
+
+function formatHistoryTime(timestamp: number): string {
+  const diffMs = Date.now() - timestamp;
+  if (diffMs < 60_000) return 'Just now';
+  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m ago`;
+  if (diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
+  return new Date(timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
 
 /**
  * Normalizes input text into a direct destination URL.
@@ -204,26 +354,41 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#039;');
 }
 
-export const BrowserApp: React.FC<AppProps> = () => {
-  const [tabs, setTabs] = useState<BrowserTab[]>([
-    {
-      id: 'tab-1',
-      title: 'Google',
-      url: DEFAULT_HOME_URL,
-      displayUrl: 'https://www.google.com',
-      history: [{ url: DEFAULT_HOME_URL, title: 'Google', isReaderMode: false }],
-      historyIdx: 0,
-      isLoading: false,
-      refreshKey: 0,
-      isReaderMode: false,
-      hasLoadError: false,
-    },
-  ]);
-  const [activeTabId, setActiveTabId] = useState<string>('tab-1');
-  const [inputUrl, setInputUrl] = useState<string>('https://www.google.com');
+export const BrowserApp: React.FC<AppProps> = ({ windowId }) => {
+  const initialStateRef = useRef<ReturnType<typeof loadPersistedBrowserState> | null>(null);
+  if (!initialStateRef.current) {
+    initialStateRef.current = loadPersistedBrowserState();
+  }
+  const initialPersisted = initialStateRef.current;
+
+  const customState = useWindowStore(
+    (state) =>
+      state.windows[windowId]?.customState as
+        | { initialData?: { filePath?: string; url?: string } }
+        | undefined
+  );
+  const initialLaunchTarget = customState?.initialData?.filePath || customState?.initialData?.url;
+
+  const [tabs, setTabs] = useState<BrowserTab[]>(initialPersisted.tabs);
+  const [activeTabId, setActiveTabId] = useState<string>(initialPersisted.activeTabId);
+  const [inputUrl, setInputUrl] = useState<string>(
+    initialPersisted.tabs.find((t) => t.id === initialPersisted.activeTabId)?.displayUrl ??
+      'https://www.google.com'
+  );
+  const [bookmarks, setBookmarks] = useState<BrowserBookmark[]>(initialPersisted.bookmarks);
+  const [browsingHistory, setBrowsingHistory] = useState<BrowserHistoryItem[]>(
+    initialPersisted.history
+  );
+  const [showBookmarksBar, setShowBookmarksBar] = useState<boolean>(
+    initialPersisted.showBookmarksBar
+  );
+  const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
+  const [historySearch, setHistorySearch] = useState<string>('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const historyPopoverRef = useRef<HTMLDivElement>(null);
+  const launchedTargetHandledRef = useRef<boolean>(false);
 
   // Device Storage mounted folders
   const mountedFolders = useDeviceStorageStore((s) => s.mountedFolders);
@@ -316,9 +481,121 @@ export const BrowserApp: React.FC<AppProps> = () => {
       );
 
       setInputUrl(displayUrl);
+
+      if (pushToHistory) {
+        setBrowsingHistory((prev) => {
+          const latest = prev[0];
+          if (latest && normalizeBookmarkKey(latest.url) === normalizeBookmarkKey(finalUrl)) {
+            return [{ ...latest, title, visitedAt: Date.now() }, ...prev.slice(1)];
+          }
+          const entry: BrowserHistoryItem = {
+            id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            url: finalUrl,
+            displayUrl,
+            title,
+            visitedAt: Date.now(),
+          };
+          return [entry, ...prev].slice(0, MAX_HISTORY_ITEMS);
+        });
+      }
     },
     [tabs, activeTabId]
   );
+
+  // Open initial filePath or url if launched via "Open With..." or deep link
+  useEffect(() => {
+    if (initialLaunchTarget && !launchedTargetHandledRef.current) {
+      launchedTargetHandledRef.current = true;
+      void handleNavigate(initialLaunchTarget, true);
+    }
+  }, [initialLaunchTarget, handleNavigate]);
+
+  // Persist tabs, bookmarks, browsing history & bookmarks bar state
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const payload: PersistedBrowserState = {
+          tabs: tabs.map((t) => ({
+            id: t.id,
+            title: t.title,
+            url: t.url,
+            displayUrl: t.displayUrl,
+            isReaderMode: t.isReaderMode,
+          })),
+          activeTabId,
+          bookmarks,
+          history: browsingHistory.slice(0, MAX_HISTORY_ITEMS),
+          showBookmarksBar,
+        };
+        window.localStorage.setItem(BROWSER_STORAGE_KEY, JSON.stringify(payload));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [tabs, activeTabId, bookmarks, browsingHistory, showBookmarksBar]);
+
+  // Close history popover on outside click or Escape
+  useEffect(() => {
+    if (!isHistoryOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (
+        historyPopoverRef.current &&
+        !historyPopoverRef.current.contains(e.target as Node)
+      ) {
+        setIsHistoryOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsHistoryOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isHistoryOpen]);
+
+  const activeBookmarkMatch = bookmarks.find(
+    (b) => normalizeBookmarkKey(b.url) === normalizeBookmarkKey(activeTab.url)
+  );
+  const isCurrentBookmarked = Boolean(activeBookmarkMatch);
+
+  const handleToggleBookmark = () => {
+    if (activeBookmarkMatch) {
+      setBookmarks((prev) => prev.filter((b) => b.id !== activeBookmarkMatch.id));
+    } else {
+      const name =
+        activeTab.title && activeTab.title !== 'Web'
+          ? activeTab.title
+          : activeTab.displayUrl.replace(/^https?:\/\//, '').split('/')[0] || 'Bookmark';
+      const newBm: BrowserBookmark = {
+        id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: name.slice(0, 32),
+        url: activeTab.url,
+        createdAt: Date.now(),
+      };
+      setBookmarks((prev) => [...prev, newBm]);
+      if (!showBookmarksBar) setShowBookmarksBar(true);
+    }
+  };
+
+  const handleRemoveBookmark = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setBookmarks((prev) => prev.filter((b) => b.id !== id));
+  };
+
+  const filteredHistory = historySearch.trim()
+    ? browsingHistory.filter((item) => {
+        const q = historySearch.trim().toLowerCase();
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.displayUrl.toLowerCase().includes(q) ||
+          item.url.toLowerCase().includes(q)
+        );
+      })
+    : browsingHistory;
 
   /**
    * Back navigation
@@ -576,7 +853,7 @@ export const BrowserApp: React.FC<AppProps> = () => {
       </div>
 
       {/* Navigation & Address Bar */}
-      <div className="flex items-center gap-2 border-b border-white/[0.08] bg-[#12141c] px-3 py-2">
+      <div className="relative flex items-center gap-2 border-b border-white/[0.08] bg-[#12141c] px-3 py-2">
         <div className="flex items-center gap-0.5 text-neutral-400">
           <button
             onClick={handleHome}
@@ -626,12 +903,12 @@ export const BrowserApp: React.FC<AppProps> = () => {
             e.preventDefault();
             handleNavigate(inputUrl);
           }}
-          className="flex flex-1 items-center rounded-full border border-white/10 bg-black/40 px-3.5 py-1.5 transition-colors focus-within:border-white/30 focus-within:bg-black/60 shadow-inner"
+          className="flex flex-1 items-center rounded-full border border-white/10 bg-black/40 pl-3.5 pr-2 py-1.5 transition-colors focus-within:border-white/30 focus-within:bg-black/60 shadow-inner"
         >
           <div className="flex items-center gap-1.5 text-neutral-400 mr-2 shrink-0">
             {inputUrl.startsWith('https://') ? (
               <Lock className="h-3 w-3 text-emerald-400" />
-            ) : inputUrl.startsWith('file:///') ? (
+            ) : inputUrl.startsWith('file:///') || inputUrl.startsWith('/home/') || inputUrl.startsWith('/device/') ? (
               <FileCode className="h-3 w-3 text-white/80" />
             ) : (
               <Search className="h-3 w-3" />
@@ -644,7 +921,135 @@ export const BrowserApp: React.FC<AppProps> = () => {
             placeholder="Enter any URL or search terms..."
             className="w-full bg-transparent font-sans text-xs text-white placeholder:text-neutral-500 focus:outline-none"
           />
+          <button
+            type="button"
+            onClick={handleToggleBookmark}
+            title={isCurrentBookmarked ? 'Remove Bookmark' : 'Bookmark this page'}
+            className={`ml-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+              isCurrentBookmarked
+                ? 'text-amber-400 hover:bg-amber-400/15'
+                : 'text-neutral-400 hover:bg-white/10 hover:text-amber-300'
+            }`}
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${isCurrentBookmarked ? 'fill-amber-400' : ''}`}
+            />
+          </button>
         </form>
+
+        {/* Toggle Bookmarks Bar */}
+        <button
+          type="button"
+          onClick={() => setShowBookmarksBar((prev) => !prev)}
+          title={showBookmarksBar ? 'Hide Bookmarks Bar' : 'Show Bookmarks Bar'}
+          className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+            showBookmarksBar
+              ? 'border-white/15 bg-white/10 text-white'
+              : 'border-white/10 bg-white/[0.02] text-neutral-400 hover:bg-white/[0.06] hover:text-white'
+          }`}
+        >
+          <Bookmark className="h-3.5 w-3.5" />
+        </button>
+
+        {/* History Dropdown Trigger & Popover */}
+        <div ref={historyPopoverRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setIsHistoryOpen((prev) => !prev)}
+            title="Browsing History"
+            className={`flex h-7 w-7 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+              isHistoryOpen
+                ? 'border-white/15 bg-white/10 text-white'
+                : 'border-white/10 bg-white/[0.02] text-neutral-400 hover:bg-white/[0.06] hover:text-white'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+          </button>
+
+          {isHistoryOpen && (
+            <div className="absolute right-0 top-9 z-40 w-80 rounded-xl border border-white/15 bg-[#12141c] shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between border-b border-white/[0.08] px-3 py-2">
+                <div className="flex items-center gap-1.5">
+                  <History className="h-3.5 w-3.5 text-neutral-400" />
+                  <span className="text-xs font-semibold text-white">History</span>
+                  <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-neutral-300">
+                    {browsingHistory.length}
+                  </span>
+                </div>
+                {browsingHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBrowsingHistory([]);
+                      setHistorySearch('');
+                    }}
+                    className="flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="border-b border-white/[0.06] px-2.5 py-2">
+                <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0a0b10] px-2.5 py-1">
+                  <Search className="h-3 w-3 text-neutral-500 shrink-0" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Search history..."
+                    autoFocus
+                    className="w-full bg-transparent text-[11px] text-white placeholder:text-neutral-500 focus:outline-none"
+                  />
+                  {historySearch && (
+                    <button
+                      type="button"
+                      onClick={() => setHistorySearch('')}
+                      className="text-neutral-500 hover:text-white cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="max-h-64 overflow-y-auto divide-y divide-white/[0.05]">
+                {filteredHistory.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-[11px] text-neutral-500">
+                    {browsingHistory.length === 0
+                      ? 'No browsing history yet.'
+                      : 'No matching history entries.'}
+                  </div>
+                ) : (
+                  filteredHistory.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setIsHistoryOpen(false);
+                        void handleNavigate(item.url);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-white/[0.05] transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[11px] font-medium text-neutral-100">
+                          {item.title}
+                        </div>
+                        <div className="truncate font-mono text-[10px] text-neutral-500">
+                          {item.displayUrl}
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-[9px] text-neutral-500">
+                        {formatHistoryTime(item.visitedAt)}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Reader Mode Toggle Button */}
         {activeTab.url.startsWith('http') && (
@@ -688,29 +1093,56 @@ export const BrowserApp: React.FC<AppProps> = () => {
         )}
       </div>
 
-      {/* Bookmarks Bar */}
-      <div className="flex items-center gap-1.5 border-b border-white/[0.06] bg-[#0f1118]/60 px-3 py-1 text-[11px] text-neutral-400 overflow-x-auto scrollbar-none no-scrollbar">
-        <Bookmark className="h-3 w-3 shrink-0 opacity-50 mr-1" />
-        {DEFAULT_BOOKMARKS.map((bm) => (
-          <button
-            key={bm.name}
-            onClick={() => handleNavigate(bm.url)}
-            className="flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-white/[0.05] hover:text-white transition-colors font-medium whitespace-nowrap cursor-pointer"
-          >
-            <span>{bm.name}</span>
-          </button>
-        ))}
-
-        {/* Mounted Device Shortcut in Bookmarks */}
-        {mountedFolders.length > 0 && (
-          <div className="flex items-center gap-1 ml-auto pl-2 border-l border-white/10">
-            <Laptop className="h-3 w-3 text-white/80" />
-            <span className="text-[10px] text-white/80 font-medium truncate max-w-[120px]">
-              {mountedFolders[0]?.name}
+      {/* Collapsible Bookmarks Bar */}
+      {showBookmarksBar && (
+        <div className="flex items-center gap-1 border-b border-white/[0.06] bg-[#0f1118]/60 px-3 py-1 text-[11px] text-neutral-400 overflow-x-auto scrollbar-none no-scrollbar">
+          <Bookmark className="h-3 w-3 shrink-0 opacity-50 mr-1" />
+          {bookmarks.length === 0 ? (
+            <span className="text-[10px] text-neutral-500">
+              Click the star in the address bar to add bookmarks
             </span>
+          ) : (
+            bookmarks.map((bm) => (
+              <div
+                key={bm.id}
+                onClick={() => handleNavigate(bm.url)}
+                className="group flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-white/[0.06] hover:text-white transition-colors font-medium whitespace-nowrap cursor-pointer"
+                title={bm.url}
+              >
+                <span className="max-w-[140px] truncate">{bm.name}</span>
+                <button
+                  type="button"
+                  onClick={(e) => handleRemoveBookmark(bm.id, e)}
+                  title="Remove Bookmark"
+                  className="rounded p-0.5 opacity-0 group-hover:opacity-100 hover:bg-white/10 text-neutral-400 hover:text-white transition-all cursor-pointer"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            ))
+          )}
+
+          <div className="flex items-center gap-2 ml-auto pl-2 shrink-0">
+            {/* Mounted Device Shortcut in Bookmarks */}
+            {mountedFolders.length > 0 && (
+              <div className="flex items-center gap-1 pl-2 border-l border-white/10">
+                <Laptop className="h-3 w-3 text-white/80" />
+                <span className="text-[10px] text-white/80 font-medium truncate max-w-[120px]">
+                  {mountedFolders[0]?.name}
+                </span>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowBookmarksBar(false)}
+              title="Collapse Bookmarks Bar"
+              className="rounded p-0.5 text-neutral-500 hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer"
+            >
+              <ChevronUp className="h-3 w-3" />
+            </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Browser Viewport */}
       <div className="relative flex-1 overflow-hidden bg-white">
