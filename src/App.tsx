@@ -20,6 +20,7 @@ import { StageManagerStrip } from '@shell/stage/StageManagerStrip';
 import { FlowDropModal } from '@shell/airdrop/FlowDropModal';
 import { FancyZonesOverlay } from '@shell/window/FancyZonesOverlay';
 import { BatchRenamerModal } from '@shell/dialogs/BatchRenamerModal';
+import { ShortcutsModal } from '@shell/dialogs/ShortcutsModal';
 import { FocusModeOverlay } from '@shell/focus/FocusModeOverlay';
 import { ScratchpadDrawer } from '@shell/scratchpad/ScratchpadDrawer';
 import { SplitScreenDivider } from '@shell/window/SplitScreenDivider';
@@ -37,6 +38,7 @@ import { useCaptureStore } from '@shell/capture/captureStore';
 import { useCopilotStore } from '@core/copilot/copilotStore';
 import { useScratchpadStore } from '@core/scratchpad/scratchpadStore';
 import { useSplitScreenStore } from '@core/window/splitScreenStore';
+import { initSessionPersistence, restoreSession } from '@core/window/sessionPersistence';
 import { useCustomAppStore } from '@core/packages/customAppStore';
 import { useVFSStore } from '@core/vfs/vfsStore';
 import { soundEngine } from '@core/audio/soundEngine';
@@ -47,6 +49,8 @@ export const App: React.FC = () => {
     initializeApplications();
     useVFSStore.getState().init();
     useCustomAppStore.getState().init();
+    restoreSession();
+    const stopSessionPersistence = initSessionPersistence();
 
     const timer = setTimeout(() => {
       useNotificationStore.getState().notify({
@@ -165,6 +169,7 @@ export const App: React.FC = () => {
 
     return () => {
       clearTimeout(timer);
+      stopSessionPersistence();
       window.removeEventListener('keydown', handleShortcuts);
     };
   }, []);
@@ -252,6 +257,9 @@ export const App: React.FC = () => {
 
       {/* Smart Batch Renamer Studio Modal */}
       <BatchRenamerModal />
+
+      {/* Global Keyboard Shortcuts Reference Modal */}
+      <ShortcutsModal />
 
       {/* Global Distraction-Free Focus Mode Overlay */}
       <FocusModeOverlay />
