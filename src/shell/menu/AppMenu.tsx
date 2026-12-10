@@ -26,6 +26,7 @@ import { useDesktopStore } from '@core/desktop/desktopStore';
 import { useNotificationStore } from '@core/notifications/notificationStore';
 import { useCustomAppStore } from '@core/packages/customAppStore';
 import { usePackageStore } from '@core/packages/packageStore';
+import { useThemeStore } from '@core/theme/themeStore';
 
 const CATEGORIES: { id: AppMenuCategory; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'all', label: 'All Apps', icon: Layers },
@@ -56,6 +57,7 @@ export const AppMenu: React.FC = () => {
   const deleteWebApp = useCustomAppStore((s) => s.deleteWebApp);
   const packages = usePackageStore((s) => s.packages);
   const uninstallPackage = usePackageStore((s) => s.uninstallPackage);
+  const isLight = useThemeStore((s) => s.themeId === 'light');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [isDraggingApp, setIsDraggingApp] = useState(false);
@@ -255,7 +257,9 @@ export const AppMenu: React.FC = () => {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12, ease: 'easeOut' }}
           onClick={closeAppMenu}
-          className={`fixed inset-0 z-[9600] flex flex-col items-center justify-between bg-black/80 backdrop-blur-xl select-none px-4 pt-10 pb-6 overflow-hidden ${
+          className={`fixed inset-0 z-[9600] flex flex-col items-center justify-between backdrop-blur-2xl saturate-150 select-none px-4 pt-10 pb-6 overflow-hidden ${
+            isLight ? 'bg-[#f5f6fa]/85 text-slate-900' : 'bg-[#08090a]/85 text-white'
+          } ${
             isDraggingApp ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
         >
@@ -269,25 +273,49 @@ export const AppMenu: React.FC = () => {
             className="w-full max-w-4xl flex flex-col items-center gap-3 z-10"
           >
             {/* Search Input Bar */}
-            <div className="relative flex w-full max-w-xl items-center rounded-2xl border border-white/20 bg-white/10 px-4 py-2.5 shadow-xl backdrop-blur-xl focus-within:border-white/50 focus-within:bg-white/15 transition-all">
-              <Search className="h-5 w-5 text-neutral-300 shrink-0 mr-3" />
+            <div
+              className={`relative flex w-full max-w-xl items-center rounded-2xl border px-4 py-2.5 backdrop-blur-xl transition-all ${
+                isLight
+                  ? 'border-black/10 bg-white/85 shadow-[0_12px_32px_rgba(15,23,42,0.08)] focus-within:border-accent-primary/60 focus-within:bg-white'
+                  : 'border-white/15 bg-white/[0.08] shadow-xl focus-within:border-accent-primary/60 focus-within:bg-white/[0.12]'
+              }`}
+            >
+              <Search
+                className={`h-5 w-5 shrink-0 mr-3 ${
+                  isLight ? 'text-slate-500' : 'text-neutral-300'
+                }`}
+              />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search all apps, tools, and games..."
-                className="w-full bg-transparent font-sans text-sm font-medium text-white placeholder-white/50 outline-none"
+                className={`w-full bg-transparent font-sans text-sm font-medium outline-none ${
+                  isLight
+                    ? 'text-slate-900 placeholder-slate-400'
+                    : 'text-white placeholder-white/50'
+                }`}
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery('')}
-                  className="rounded-full p-1 text-white/60 hover:bg-white/20 hover:text-white transition-colors"
+                  className={`rounded-full p-1 transition-colors ${
+                    isLight
+                      ? 'text-slate-500 hover:bg-black/10 hover:text-slate-900'
+                      : 'text-white/60 hover:bg-white/20 hover:text-white'
+                  }`}
                 >
                   <X className="h-4 w-4" />
                 </button>
               )}
-              <div className="ml-2 hidden sm:flex items-center gap-1 rounded-lg border border-white/20 bg-black/40 px-2 py-0.5 font-mono text-[10px] text-white/60">
+              <div
+                className={`ml-2 hidden sm:flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] ${
+                  isLight
+                    ? 'border-black/10 bg-slate-900/5 text-slate-500'
+                    : 'border-white/20 bg-black/40 text-white/60'
+                }`}
+              >
                 <span>ESC</span>
               </div>
             </div>
@@ -307,8 +335,12 @@ export const AppMenu: React.FC = () => {
                     }}
                     className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-all duration-150 cursor-pointer ${
                       isSelected
-                        ? 'bg-white text-black font-semibold shadow-md'
-                        : 'border border-white/10 bg-white/5 text-neutral-300 hover:bg-white/15 hover:text-white'
+                        ? isLight
+                          ? 'bg-[#0f172a] text-white font-semibold shadow-md'
+                          : 'bg-white text-[#08090a] font-semibold shadow-md'
+                        : isLight
+                          ? 'border border-black/[0.08] bg-white/75 text-slate-600 hover:bg-white hover:text-slate-950 shadow-sm'
+                          : 'border border-white/10 bg-white/5 text-neutral-300 hover:bg-white/15 hover:text-white'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -331,11 +363,27 @@ export const AppMenu: React.FC = () => {
           >
             {filteredApps.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-20 text-center">
-                <div className="h-16 w-16 rounded-3xl border-2 border-white/20 bg-white/5 flex items-center justify-center text-white/40 mb-4">
-                  <Search className="h-8 w-8 text-white/50" />
+                <div
+                  className={`h-16 w-16 rounded-3xl border flex items-center justify-center mb-4 ${
+                    isLight
+                      ? 'border-black/10 bg-white/80 text-slate-400 shadow-sm'
+                      : 'border-white/15 bg-white/5 text-white/40'
+                  }`}
+                >
+                  <Search className="h-8 w-8 opacity-75" />
                 </div>
-                <h3 className="text-base font-bold text-white">No applications found</h3>
-                <p className="text-xs text-white/60 mt-1 max-w-sm">
+                <h3
+                  className={`text-base font-bold ${
+                    isLight ? 'text-slate-900' : 'text-white'
+                  }`}
+                >
+                  No applications found
+                </h3>
+                <p
+                  className={`text-xs mt-1 max-w-sm ${
+                    isLight ? 'text-slate-500' : 'text-white/60'
+                  }`}
+                >
                   We couldn't find any app matching "{searchQuery}". Try a different name or browse by category.
                 </p>
                 <button
@@ -343,7 +391,7 @@ export const AppMenu: React.FC = () => {
                     setSearchQuery('');
                     setSelectedCategory('all');
                   }}
-                  className="mt-4 rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-4 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/30 transition-all"
+                  className="mt-4 rounded-xl border border-accent-primary/40 bg-accent-primary/15 px-4 py-1.5 text-xs font-semibold text-accent-primary hover:bg-accent-primary/25 transition-all"
                 >
                   Clear Filters
                 </button>
@@ -371,17 +419,27 @@ export const AppMenu: React.FC = () => {
                       }}
                       onClick={() => handleLaunch(app.id)}
                       onContextMenu={(e) => handleContextMenu(e, app.id, app.name, app.category)}
-                      className="group flex flex-col items-center w-24 p-1.5 rounded-2xl hover:bg-white/10 transition-all duration-150 ease-out hover:scale-105 active:scale-95 cursor-grab active:cursor-grabbing relative"
+                      className={`group flex flex-col items-center w-24 p-1.5 rounded-2xl transition-all duration-150 ease-out hover:scale-105 active:scale-95 cursor-grab active:cursor-grabbing relative ${
+                        isLight ? 'hover:bg-black/[0.05]' : 'hover:bg-white/10'
+                      }`}
                     >
                       {/* App Icon Container */}
-                      <div className="relative h-16 w-16 shrink-0 shadow-2xl group-hover:shadow-[0_10px_25px_rgba(0,0,0,0.5)] transition-shadow">
+                      <div
+                        className={`relative h-16 w-16 shrink-0 transition-shadow ${
+                          isLight
+                            ? 'shadow-md group-hover:shadow-[0_10px_24px_rgba(15,23,42,0.16)]'
+                            : 'shadow-2xl group-hover:shadow-[0_10px_25px_rgba(0,0,0,0.5)]'
+                        }`}
+                      >
                         <IosAppIcon appId={app.id} className="h-full w-full" />
 
                         {/* Active running pip */}
                         {running && (
                           <span
                             title="Application running"
-                            className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 border-2 border-black"
+                            className={`absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 border-2 ${
+                              isLight ? 'border-white' : 'border-black'
+                            }`}
                           />
                         )}
 
@@ -395,8 +453,10 @@ export const AppMenu: React.FC = () => {
                           }}
                           className={`absolute -bottom-1 -right-1 h-5 w-5 rounded-full backdrop-blur-md flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10 cursor-pointer shadow-md ${
                             onHomescreen
-                              ? 'bg-rose-500/80 hover:bg-rose-500 text-white border border-rose-300/40'
-                              : 'bg-white/25 hover:bg-white text-white hover:text-black border border-white/40'
+                              ? 'bg-rose-500/85 hover:bg-rose-500 text-white border border-rose-300/40'
+                              : isLight
+                                ? 'bg-slate-900/80 hover:bg-slate-900 text-white border border-white/60'
+                                : 'bg-white/25 hover:bg-white text-white hover:text-black border border-white/40'
                           }`}
                         >
                           {onHomescreen ? (
@@ -408,12 +468,22 @@ export const AppMenu: React.FC = () => {
                       </div>
 
                       {/* App Name Label */}
-                      <span className="mt-2 text-[12px] font-semibold text-white/95 text-center leading-tight truncate w-full px-1 group-hover:text-cyan-300 transition-colors drop-shadow-md">
+                      <span
+                        className={`mt-2 text-[12px] font-semibold text-center leading-tight truncate w-full px-1 transition-colors ${
+                          isLight
+                            ? 'text-slate-900 group-hover:text-accent-primary'
+                            : 'text-white/95 group-hover:text-accent-hover drop-shadow-sm'
+                        }`}
+                      >
                         {app.name}
                       </span>
 
                       {/* Category micro badge */}
-                      <span className="text-[9px] font-mono uppercase tracking-wider text-white/50 text-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <span
+                        className={`text-[9px] font-mono uppercase tracking-wider text-center opacity-0 group-hover:opacity-100 transition-opacity ${
+                          isLight ? 'text-slate-500' : 'text-white/50'
+                        }`}
+                      >
                         {app.category}
                       </span>
                     </div>
