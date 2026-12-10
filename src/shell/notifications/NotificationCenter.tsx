@@ -56,16 +56,16 @@ export const NotificationCenter: React.FC = () => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={closeCenter}
-            className="fixed inset-0 z-[9994] bg-black/30 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[9994] bg-black/20 backdrop-blur-[2px]"
           />
 
-          {/* Slide-out Shade */}
+          {/* Floating Frosted Glass Drawer */}
           <motion.aside
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', stiffness: 350, damping: 32 }}
-            className="fixed top-0 right-0 z-[9995] flex h-screen w-84 max-w-[90vw] flex-col border-l border-border-subtle bg-surface-panel/95 p-5 shadow-2xl backdrop-blur-window text-content-primary"
+            initial={{ opacity: 0, x: 24, scale: 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 24, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed top-14 right-4 bottom-4 z-[9995] flex w-[340px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border-strong bg-surface-panel/90 p-5 shadow-window backdrop-blur-2xl saturate-150 text-content-primary"
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-border-subtle pb-4">
