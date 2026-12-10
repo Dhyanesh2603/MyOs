@@ -11,6 +11,8 @@ export default {
           overlay: 'rgb(var(--surface-overlay) / <alpha-value>)',
           glass: 'rgb(var(--surface-glass) / <alpha-value>)',
           subtle: 'rgb(var(--surface-subtle) / <alpha-value>)',
+          card: 'rgb(var(--surface-panel) / <alpha-value>)',
+          hover: 'rgb(var(--surface-subtle) / <alpha-value>)',
         },
         content: {
           primary: 'rgb(var(--content-primary) / <alpha-value>)',
@@ -19,9 +21,11 @@ export default {
           inverse: 'rgb(var(--content-inverse) / <alpha-value>)',
         },
         accent: {
+          DEFAULT: 'rgb(var(--accent-primary) / <alpha-value>)',
           primary: 'rgb(var(--accent-primary) / <alpha-value>)',
           hover: 'rgb(var(--accent-hover) / <alpha-value>)',
           muted: 'rgb(var(--accent-muted) / <alpha-value>)',
+          fg: '#ffffff',
         },
         border: {
           subtle: ({ opacityValue }) =>
