@@ -59,6 +59,19 @@ export interface WindowStoreState {
   updateBounds: (id: WindowId, position: WindowPosition, size: WindowSize) => void;
   setDragging: (id: WindowId, isDragging: boolean) => void;
   setResizing: (id: WindowId, isResizing: boolean) => void;
+  hydrateWindowState: (
+    id: WindowId,
+    snapshot: {
+      title?: string;
+      position: WindowPosition;
+      size: WindowSize;
+      workspaceId: number;
+      isMinimized: boolean;
+      isMaximized: boolean;
+      preMaximizedState?: { position: WindowPosition; size: WindowSize };
+      customState?: Record<string, unknown>;
+    }
+  ) => void;
 }
 
 export type SnapTarget = 'left' | 'right' | 'maximize' | null;
@@ -520,6 +533,59 @@ export const useWindowStore = create<WindowStoreState>((set, get) => ({
           ...state.windows,
           [id]: { ...win, isResizing },
         },
+      };
+    });
+  },
+
+  hydrateWindowState: (id, snapshot) => {
+    set((state) => {
+      const win = state.windows[id];
+      if (!win) return state;
+
+      const updatedWindow: WindowState = {
+        ...win,
+        title: snapshot.title ?? win.title,
+        position: snapshot.position,
+        size: snapshot.size,
+        workspaceId: snapshot.workspaceId,
+        isMinimized: snapshot.isMinimized,
+        isMaximized: snapshot.isMaximized,
+        isFocused: snapshot.isMinimized ? false : win.isFocused,
+        preMaximizedState: snapshot.isMaximized
+          ? snapshot.preMaximizedState ?? win.preMaximizedState
+          : undefined,
+        customState: snapshot.customState ?? win.customState,
+      };
+
+      const updatedWindows: Record<WindowId, WindowState> = {
+        ...state.windows,
+        [id]: updatedWindow,
+      };
+
+      let nextActiveId = state.activeWindowId;
+      if (snapshot.isMinimized && state.activeWindowId === id) {
+        nextActiveId = null;
+        for (let i = state.focusStack.length - 1; i >= 0; i--) {
+          const candidateId = state.focusStack[i];
+          if (
+            candidateId &&
+            candidateId !== id &&
+            updatedWindows[candidateId] &&
+            !updatedWindows[candidateId].isMinimized
+          ) {
+            nextActiveId = candidateId;
+            updatedWindows[candidateId] = {
+              ...updatedWindows[candidateId],
+              isFocused: true,
+            };
+            break;
+          }
+        }
+      }
+
+      return {
+        windows: updatedWindows,
+        activeWindowId: nextActiveId,
       };
     });
   },
