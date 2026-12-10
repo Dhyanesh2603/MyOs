@@ -24,9 +24,18 @@ import {
   X,
   Lock,
   BatteryCharging,
+  SlidersHorizontal,
+  ChevronDown,
+  Music,
+  Gamepad2,
+  RotateCcw,
 } from 'lucide-react';
 import { useControlCenterStore } from '@core/system/controlCenterStore';
 import { useSoundStore, soundEngine } from '@core/audio/soundEngine';
+import {
+  useAudioMixerStore,
+  type AudioChannelId,
+} from '@core/audio/audioMixerStore';
 import { useMediaStore } from '@core/media/mediaStore';
 import { ambientSoundEngine, AmbientTrack } from '@core/audio/ambientSoundEngine';
 import { useStageManagerStore } from '@core/stage/stageManagerStore';
@@ -54,7 +63,14 @@ export const ControlCenterShade: React.FC = () => {
   } = useControlCenterStore();
 
   const { isMuted, setMuted, audioTheme, setAudioTheme } = useSoundStore();
-  const { tracks, currentTrackIndex, isPlaying, togglePlay, nextTrack, volume, setVolume } =
+  const {
+    channels: mixerChannels,
+    setChannelVolume,
+    toggleChannelMute,
+    setChannelMuted,
+    resetMixer,
+  } = useAudioMixerStore();
+  const { tracks, currentTrackIndex, isPlaying, togglePlay, nextTrack } =
     useMediaStore();
 
   const isStageManagerEnabled = useStageManagerStore((s) => s.isEnabled);
@@ -68,6 +84,25 @@ export const ControlCenterShade: React.FC = () => {
   const currentTrack = tracks[currentTrackIndex] ?? tracks[0];
   const containerRef = useRef<HTMLDivElement>(null);
   const [ambientTrack, setAmbientTrack] = useState<AmbientTrack>(ambientSoundEngine.getCurrentTrack());
+  const [isMixerOpen, setIsMixerOpen] = useState<boolean>(false);
+
+  const masterChannel = mixerChannels.master;
+  const effectiveMasterMuted = isMuted || masterChannel.muted;
+  const mutedChannelCount = (Object.keys(mixerChannels) as AudioChannelId[]).filter(
+    (ch) => mixerChannels[ch].muted || mixerChannels[ch].volume === 0
+  ).length;
+
+  const MIXER_CHANNEL_META: {
+    id: AudioChannelId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'master', label: 'Master', icon: Volume2 },
+    { id: 'music', label: 'Music', icon: Music },
+    { id: 'ambient', label: 'Ambient', icon: Headphones },
+    { id: 'sfx', label: 'UI & Keys', icon: Keyboard },
+    { id: 'games', label: 'Games', icon: Gamepad2 },
+  ];
 
   // Close on outside click
   useEffect(() => {
@@ -318,7 +353,7 @@ export const ControlCenterShade: React.FC = () => {
 
           {/* Master Volume Slider */}
           <div className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#181922] p-3">
-            {isMuted ? (
+            {effectiveMasterMuted ? (
               <VolumeX className="h-4 w-4 shrink-0 text-white/40 ml-0.5" />
             ) : (
               <Volume2 className="h-4 w-4 shrink-0 text-white/80 ml-0.5" />
@@ -326,23 +361,28 @@ export const ControlCenterShade: React.FC = () => {
             <div className="relative flex-1 flex flex-col justify-center">
               <div className="flex justify-between items-center text-[10px] font-mono text-white/80 mb-1.5 font-medium">
                 <span>Master Volume</span>
-                <span className="font-bold text-white">{isMuted ? 'Muted' : `${Math.round(volume * 100)}%`}</span>
+                <span className="font-bold text-white">
+                  {effectiveMasterMuted ? 'Muted' : `${masterChannel.volume}%`}
+                </span>
               </div>
               <div className="relative h-2.5 w-full rounded-full bg-[#282a36] overflow-hidden">
                 <div
                   className="h-full bg-white rounded-full transition-all duration-75 shadow-sm"
-                  style={{ width: `${isMuted ? 0 : Math.round(volume * 100)}%` }}
+                  style={{ width: `${effectiveMasterMuted ? 0 : masterChannel.volume}%` }}
                 />
                 <input
                   type="range"
                   min="0"
-                  max="1.0"
-                  step="0.01"
-                  value={isMuted ? 0 : volume}
+                  max="100"
+                  step="1"
+                  value={effectiveMasterMuted ? 0 : masterChannel.volume}
                   onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    setVolume(val);
-                    if (isMuted && val > 0) setMuted(false);
+                    const val = parseInt(e.target.value, 10);
+                    setChannelVolume('master', val);
+                    if (val > 0 && effectiveMasterMuted) {
+                      setMuted(false);
+                      setChannelMuted('master', false);
+                    }
                   }}
                   className="absolute inset-0 opacity-0 cursor-pointer w-full"
                 />
@@ -353,10 +393,12 @@ export const ControlCenterShade: React.FC = () => {
             <button
               onClick={() => {
                 soundEngine.playClick();
-                setMuted(!isMuted);
+                const nextMuted = !effectiveMasterMuted;
+                setMuted(nextMuted);
+                setChannelMuted('master', nextMuted);
               }}
               className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[10px] font-medium border transition-all cursor-pointer shrink-0 ${
-                isMuted
+                effectiveMasterMuted
                   ? 'bg-white text-black border-white font-semibold shadow-sm'
                   : 'bg-[#252736] text-white/80 border-white/10 hover:bg-[#303344] hover:text-white'
               }`}
@@ -365,6 +407,140 @@ export const ControlCenterShade: React.FC = () => {
               <VolumeX className="h-3 w-3" />
               <span>Mute</span>
             </button>
+          </div>
+
+          {/* Collapsible Per-App Audio Mixer */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#181922] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setIsMixerOpen((prev) => !prev);
+              }}
+              className="flex w-full items-center justify-between px-3 py-2.5 text-left transition-colors hover:bg-[#20222e] cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-white/80" />
+                <span className="text-xs font-semibold text-white">Audio Mixer</span>
+                <span className="rounded-md bg-[#252736] px-1.5 py-0.5 font-mono text-[9px] text-white/70">
+                  {mutedChannelCount > 0 ? `${mutedChannelCount} muted` : '5 CH'}
+                </span>
+              </div>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-white/60 transition-transform duration-200 ${
+                  isMixerOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            <AnimatePresence initial={false}>
+              {isMixerOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="border-t border-white/[0.06] px-3 pb-3 pt-2.5 space-y-2.5">
+                    {MIXER_CHANNEL_META.map((meta) => {
+                      const Icon = meta.icon;
+                      const ch = mixerChannels[meta.id];
+                      const isChannelMuted =
+                        ch.muted || (meta.id === 'master' && isMuted) || (meta.id !== 'master' && effectiveMasterMuted);
+                      const displayFill = ch.muted || (meta.id === 'master' && isMuted) ? 0 : ch.volume;
+
+                      return (
+                        <div key={meta.id} className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              if (meta.id === 'master') {
+                                const nextMuted = !effectiveMasterMuted;
+                                setMuted(nextMuted);
+                                setChannelMuted('master', nextMuted);
+                              } else {
+                                toggleChannelMute(meta.id);
+                              }
+                            }}
+                            title={ch.muted ? `Unmute ${meta.label}` : `Mute ${meta.label}`}
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-all cursor-pointer ${
+                              ch.muted || (meta.id === 'master' && isMuted)
+                                ? 'bg-white text-black border-white shadow-sm'
+                                : 'bg-[#252736] text-white/80 border-white/10 hover:bg-[#303344] hover:text-white'
+                            }`}
+                          >
+                            {ch.muted || (meta.id === 'master' && isMuted) ? (
+                              <VolumeX className="h-3 w-3" />
+                            ) : (
+                              <Icon className="h-3 w-3" />
+                            )}
+                          </button>
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between text-[10px] font-mono mb-1">
+                              <span
+                                className={
+                                  isChannelMuted ? 'text-white/40 line-through' : 'text-white/80 font-medium'
+                                }
+                              >
+                                {meta.label}
+                              </span>
+                              <span className="text-white/70 font-semibold">
+                                {ch.muted || (meta.id === 'master' && isMuted) ? 'Muted' : `${ch.volume}%`}
+                              </span>
+                            </div>
+                            <div className="relative h-1.5 w-full rounded-full bg-[#282a36] overflow-hidden">
+                              <div
+                                className={`h-full bg-white rounded-full transition-all duration-75 ${
+                                  isChannelMuted ? 'opacity-35' : ''
+                                }`}
+                                style={{ width: `${displayFill}%` }}
+                              />
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                step="1"
+                                value={displayFill}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value, 10);
+                                  setChannelVolume(meta.id, val);
+                                  if (meta.id === 'master' && val > 0 && isMuted) {
+                                    setMuted(false);
+                                  }
+                                }}
+                                aria-label={`${meta.label} volume`}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06]">
+                      <span className="font-mono text-[9px] text-white/40">
+                        Per-channel levels saved
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          resetMixer();
+                          setMuted(false);
+                        }}
+                        className="flex items-center gap-1 rounded-lg bg-[#252736] hover:bg-[#303344] px-2 py-0.5 text-[10px] font-mono text-white/80 transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="h-2.5 w-2.5" />
+                        <span>Reset</span>
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 

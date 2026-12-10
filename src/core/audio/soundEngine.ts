@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getEffectiveVolume } from './audioMixerStore';
 
 export type AudioThemeId = 'mechanical' | 'nothing' | 'retro' | 'silent';
 
@@ -37,12 +38,20 @@ class SoundEngine {
     return this.ctx;
   }
 
+  private getEffectiveSfxVolume(): number {
+    const { isMuted, volume } = useSoundStore.getState();
+    if (isMuted || volume <= 0) return 0;
+    const mixerVol = getEffectiveVolume('sfx');
+    if (mixerVol <= 0) return 0;
+    return volume * mixerVol;
+  }
+
   /**
    * Mechanical micro-click for buttons & tactile toggles.
    */
   public playClick(): void {
-    const { isMuted, volume } = useSoundStore.getState();
-    if (isMuted || volume <= 0) return;
+    const volume = this.getEffectiveSfxVolume();
+    if (volume <= 0) return;
 
     const ctx = this.getContext();
     if (!ctx) return;
@@ -72,8 +81,8 @@ class SoundEngine {
    * Deep tactile resonance when a window snaps into place.
    */
   public playSnap(): void {
-    const { isMuted, volume } = useSoundStore.getState();
-    if (isMuted || volume <= 0) return;
+    const volume = this.getEffectiveSfxVolume();
+    if (volume <= 0) return;
 
     const ctx = this.getContext();
     if (!ctx) return;
@@ -103,8 +112,8 @@ class SoundEngine {
    * Harmonious chime for notifications and successful operations.
    */
   public playChime(): void {
-    const { isMuted, volume } = useSoundStore.getState();
-    if (isMuted || volume <= 0) return;
+    const volume = this.getEffectiveSfxVolume();
+    if (volume <= 0) return;
 
     const ctx = this.getContext();
     if (!ctx) return;
@@ -135,8 +144,8 @@ class SoundEngine {
    * Subtle alert sound.
    */
   public playAlert(): void {
-    const { isMuted, volume } = useSoundStore.getState();
-    if (isMuted || volume <= 0) return;
+    const volume = this.getEffectiveSfxVolume();
+    if (volume <= 0) return;
 
     const ctx = this.getContext();
     if (!ctx) return;
@@ -166,8 +175,9 @@ class SoundEngine {
    * Acoustic tactile keyboard soundscapes: Mechanical Thock, Nothing Micro-Tick, and Retro 8-bit.
    */
   public playKeypress(key?: string): void {
-    const { isMuted, volume, audioTheme } = useSoundStore.getState();
-    if (isMuted || volume <= 0 || audioTheme === 'silent') return;
+    const { audioTheme } = useSoundStore.getState();
+    const volume = this.getEffectiveSfxVolume();
+    if (volume <= 0 || audioTheme === 'silent') return;
 
     const ctx = this.getContext();
     if (!ctx) return;

@@ -1,4 +1,5 @@
 // Procedural Web Audio Ambient Soundscapes (Zero external assets)
+import { getEffectiveVolume, useAudioMixerStore } from './audioMixerStore';
 export type AmbientTrack =
   | 'none'
   | 'brown_noise'
@@ -20,6 +21,22 @@ class AmbientSoundEngine {
   private volume: number = 0.5;
   private trackListeners: Set<TrackChangeListener> = new Set();
   private volumeListeners: Set<VolumeChangeListener> = new Set();
+
+  constructor() {
+    useAudioMixerStore.subscribe(() => {
+      this.applyEffectiveGain();
+    });
+  }
+
+  private getEffectiveGain(): number {
+    return this.volume * getEffectiveVolume('ambient');
+  }
+
+  private applyEffectiveGain() {
+    if (this.ctx && this.masterGain) {
+      this.masterGain.gain.setValueAtTime(this.getEffectiveGain(), this.ctx.currentTime);
+    }
+  }
 
   public subscribeTrack(fn: TrackChangeListener) {
     this.trackListeners.add(fn);
@@ -51,9 +68,10 @@ class AmbientSoundEngine {
           .webkitAudioContext;
       this.ctx = new AudioCtxClass();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(this.getEffectiveGain(), this.ctx.currentTime);
       this.masterGain.connect(this.ctx.destination);
     }
+    this.applyEffectiveGain();
     if (this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
@@ -61,9 +79,7 @@ class AmbientSoundEngine {
 
   public setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(1, vol));
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
-    }
+    this.applyEffectiveGain();
     this.notifyVolume();
   }
 

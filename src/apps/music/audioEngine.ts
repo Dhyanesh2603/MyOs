@@ -1,6 +1,7 @@
 /**
  * Web Audio Engine for Onyx OS: Supports both Procedural Synthesis and Real Audio Streams / Files
  */
+import { getEffectiveVolume, useAudioMixerStore } from '@core/audio/audioMixerStore';
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -16,6 +17,26 @@ class AudioEngine {
   private isMediaElement = false;
   private currentVolume = 0.8;
   private onEndedCallback: (() => void) | null = null;
+
+  constructor() {
+    useAudioMixerStore.subscribe(() => {
+      this.applyEffectiveVolume();
+    });
+  }
+
+  private getEffectiveMusicVolume(): number {
+    return Math.max(0, Math.min(1, this.currentVolume * getEffectiveVolume('music')));
+  }
+
+  private applyEffectiveVolume(): void {
+    const effective = this.getEffectiveMusicVolume();
+    if (this.gainNode && this.ctx) {
+      this.gainNode.gain.setValueAtTime(effective * 0.3, this.ctx.currentTime);
+    }
+    if (this.audioElement) {
+      this.audioElement.volume = effective;
+    }
+  }
 
   private initContext(): AudioContext {
     if (!this.ctx) {
@@ -33,10 +54,11 @@ class AudioEngine {
 
     if (!this.gainNode) {
       this.gainNode = this.ctx.createGain();
-      this.gainNode.gain.setValueAtTime(this.currentVolume * 0.3, this.ctx.currentTime);
+      this.gainNode.gain.setValueAtTime(this.getEffectiveMusicVolume() * 0.3, this.ctx.currentTime);
       this.gainNode.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
     }
+    this.applyEffectiveVolume();
 
     return this.ctx;
   }
@@ -108,6 +130,7 @@ class AudioEngine {
     }
 
     this.audioElement.src = url;
+    this.audioElement.volume = this.getEffectiveMusicVolume();
     this.audioElement.onended = () => {
       this.isPlaying = false;
       if (this.onEndedCallback) {
@@ -166,12 +189,7 @@ class AudioEngine {
 
   public setVolume(vol: number): void {
     this.currentVolume = Math.max(0, Math.min(1, vol));
-    if (this.gainNode && this.ctx) {
-      this.gainNode.gain.setValueAtTime(this.currentVolume * 0.3, this.ctx.currentTime);
-    }
-    if (this.audioElement) {
-      this.audioElement.volume = this.currentVolume;
-    }
+    this.applyEffectiveVolume();
   }
 
   public getAnalyser(): AnalyserNode | null {
