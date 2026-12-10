@@ -123,12 +123,16 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({ windowState
   const isGhosted = peekWindowId !== null && peekWindowId !== windowState.id;
   const isPeekTarget = peekWindowId === windowState.id;
 
-  const materialClasses =
+  const materialBgClasses =
     windowMaterial === 'solid'
-      ? 'bg-surface-panel border-border-strong'
+      ? 'bg-surface-panel'
       : windowMaterial === 'translucent'
-      ? 'bg-surface-panel/85 backdrop-blur-xl border-border-strong'
-      : 'bg-surface-panel/75 backdrop-blur-3xl border-border-subtle';
+      ? 'bg-surface-panel/85 backdrop-blur-xl'
+      : 'bg-surface-panel/75 backdrop-blur-3xl';
+
+  const focusBorderClass = windowState.isFocused
+    ? 'border-border-strong'
+    : 'border-border-subtle';
 
   return (
     <motion.div
@@ -153,21 +157,36 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({ windowState
         width: `${windowState.size.width}px`,
         height: `${windowState.size.height}px`,
         zIndex: isPeekTarget ? 9999 : zIndex,
-        opacity: isGhosted ? 0.15 : windowOpacity,
+        opacity: isGhosted
+          ? 0.15
+          : windowState.isFocused
+            ? windowOpacity
+            : Math.max(0.88, windowOpacity - 0.04),
         pointerEvents: isGhosted ? 'none' : 'auto',
         filter: isGhosted ? 'blur(1px)' : 'none',
         willChange: isInteracting ? 'left, top, width, height' : 'auto',
       }}
       className={`group flex flex-col overflow-hidden ${
-        windowState.isMaximized ? 'rounded-none border-0' : `rounded-[14px] border ${materialClasses}`
-      } ${isInteracting ? 'transition-none shadow-xl' : 'transition-shadow duration-150'} ${
+        windowState.isMaximized
+          ? 'rounded-none border-0'
+          : `rounded-[14px] border ${materialBgClasses} ${focusBorderClass}`
+      } ${isInteracting ? 'transition-none shadow-2xl' : 'transition-[box-shadow,border-color] duration-150'} ${
         windowState.isMaximized
           ? 'shadow-none'
           : windowState.isFocused
-          ? 'shadow-window'
-          : 'shadow-window opacity-95'
+            ? 'shadow-window'
+            : 'shadow-md'
       } ${isInteracting ? 'select-none pointer-events-auto' : ''}`}
     >
+      {/* Subtle Top Specular Hairline */}
+      {!windowState.isMaximized && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent transition-opacity duration-150 ${
+            windowState.isFocused ? 'opacity-100' : 'opacity-30'
+          }`}
+        />
+      )}
       {/* 8-Axis Resize Frame */}
       {RESIZE_DIRECTIONS.map((dir) => (
         <ResizeHandle

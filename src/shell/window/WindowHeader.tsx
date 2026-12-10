@@ -184,22 +184,26 @@ export const WindowHeader: React.FC<WindowHeaderProps> = React.memo(({ windowSta
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
       onDoubleClick={handleDoubleClick}
-      className={`no-select relative flex h-9.5 select-none items-center justify-between border-b px-3.5 transition-colors ${
+      className={`no-select relative flex h-10 shrink-0 select-none items-center justify-between border-b px-3.5 transition-colors duration-150 ${
         windowState.isFocused
-          ? 'border-border-strong bg-surface-overlay/80 backdrop-blur-2xl'
-          : 'border-border-subtle bg-surface-overlay/40 backdrop-blur-xl'
+          ? 'border-border-strong bg-surface-overlay/85 backdrop-blur-2xl'
+          : 'border-border-subtle bg-surface-overlay/45 backdrop-blur-xl'
       } ${windowState.isMaximized ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
     >
       {/* Top Left: App Icon & Title */}
       <div className="flex items-center gap-2 overflow-hidden max-w-[70%]">
-        <div className="h-4 w-4 shrink-0">
+        <div
+          className={`h-4 w-4 shrink-0 transition-opacity duration-150 ${
+            windowState.isFocused ? 'opacity-100' : 'opacity-70'
+          }`}
+        >
           <IosAppIcon appId={windowState.appId} className="h-full w-full" />
         </div>
         <span
-          className={`truncate text-xs font-semibold tracking-tight transition-colors ${
+          className={`truncate text-xs font-semibold tracking-tight transition-colors duration-150 ${
             windowState.isFocused
               ? 'text-content-primary'
-              : 'text-content-secondary'
+              : 'text-content-tertiary'
           }`}
         >
           {windowState.title}
