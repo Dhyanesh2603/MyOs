@@ -208,12 +208,12 @@ export const Dock: React.FC<DockProps> = ({
           <div className="h-11 w-11 group-hover:scale-105 transition-transform flex items-center justify-center">
             <IosLaunchpadIcon className="w-full h-full" />
           </div>
-          <span className="text-[10px] font-medium text-white/90 opacity-0 group-hover:opacity-100 transition-opacity absolute -top-8 whitespace-nowrap bg-black/75 backdrop-blur-md border border-white/10 px-2 py-0.5 rounded-md shadow-lg pointer-events-none">
+          <span className="pointer-events-none absolute -top-9 z-50 whitespace-nowrap rounded-md border border-border-subtle bg-surface-panel/95 px-2 py-0.5 font-mono text-[10px] font-medium tracking-tight text-content-primary shadow-lg backdrop-blur-md opacity-0 translate-y-1 scale-95 group-hover:opacity-100 group-hover:-translate-y-1 group-hover:scale-100 transition-all duration-150">
             Launchpad
           </span>
         </button>
 
-        <div className="mx-1 h-8 w-[1px] self-center bg-white/15 shrink-0" />
+        <div className="mx-1 h-8 w-[1px] self-center bg-border-strong shrink-0" />
 
         {/* Pinned Applications */}
         {pinnedAppIds.map((appId) => {
@@ -232,7 +232,7 @@ export const Dock: React.FC<DockProps> = ({
 
         {/* Separator if unpinned apps are running */}
         {unpinnedRunningAppIds.length > 0 && (
-          <div className="mx-1 h-8 w-[1px] self-center bg-white/15 shrink-0" />
+          <div className="mx-1 h-8 w-[1px] self-center bg-border-strong shrink-0" />
         )}
 
         {/* Dynamic Unpinned Running Apps (Disappear completely when closed) */}

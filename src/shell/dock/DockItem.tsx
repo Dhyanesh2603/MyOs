@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   motion,
   useSpring,
@@ -83,9 +83,20 @@ export const DockItem: React.FC<DockItemProps> = React.memo(({
     onClick();
   };
 
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) {
+        clearTimeout(hoverTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleMouseEnter = () => {
     setIsHovered(true);
-    if (appWindows.length > 0) {
+    if (isRunning) {
+      if (hoverTimerRef.current !== null) {
+        clearTimeout(hoverTimerRef.current);
+      }
       hoverTimerRef.current = window.setTimeout(() => {
         setShowPreview(true);
       }, 220);
@@ -163,10 +174,10 @@ export const DockItem: React.FC<DockItemProps> = React.memo(({
           <span
             className={`absolute -bottom-1 left-1/2 -translate-x-1/2 transition-all duration-200 ${
               isFocused
-                ? 'h-1 w-2.5 rounded-full bg-white shadow-sm'
+                ? 'h-1 w-2.5 rounded-full bg-content-primary shadow-sm'
                 : isMinimized
                 ? 'h-1 w-1.5 rounded-full bg-amber-400/90 shadow-sm'
-                : 'h-1 w-1 rounded-full bg-white/60'
+                : 'h-1 w-1 rounded-full bg-content-primary/50'
             }`}
           />
         )}

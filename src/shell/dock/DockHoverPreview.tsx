@@ -47,7 +47,7 @@ export const DockHoverPreview: React.FC<DockHoverPreviewProps> = ({
               onPeekWindow(null);
               onFocusWindow(win.id);
             }}
-            className="group/card relative flex w-44 flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-subtle/50 cursor-pointer hover:border-accent hover:shadow-lg transition-all"
+            className="group/card relative flex w-44 flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-subtle/50 cursor-pointer hover:border-accent-primary hover:shadow-lg transition-all"
           >
             {/* Header with Title and Close Button */}
             <div className="flex items-center justify-between border-b border-border-subtle bg-surface-panel/60 px-2 py-1.5">
@@ -76,11 +76,11 @@ export const DockHoverPreview: React.FC<DockHoverPreviewProps> = ({
 
             {/* Scaled Visual Thumbnail Proxy */}
             <div className="flex h-24 w-full flex-col items-center justify-center bg-surface-canvas/60 p-2">
-              <Icon className="h-8 w-8 text-content-tertiary/40 group-hover/card:text-accent group-hover/card:scale-110 transition-all" />
+              <Icon className="h-8 w-8 text-content-tertiary/40 group-hover/card:text-accent-primary group-hover/card:scale-110 transition-all" />
               <div className="mt-1.5 flex items-center gap-1 font-mono text-[9px] text-content-tertiary">
                 <span>{win.size.width} × {win.size.height}</span>
                 {win.isMinimized && (
-                  <span className="rounded bg-surface-panel px-1 text-accent">
+                  <span className="rounded bg-surface-panel px-1 text-accent-primary">
                     min
                   </span>
                 )}
