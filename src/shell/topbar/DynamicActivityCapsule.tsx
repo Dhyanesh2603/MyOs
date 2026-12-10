@@ -26,7 +26,7 @@ export interface DynamicActivityCapsuleProps {
 }
 
 export const DynamicActivityCapsule: React.FC<DynamicActivityCapsuleProps> = ({
-  placement = 'bottom',
+  placement = 'top',
 }) => {
   const { isPlaying, tracks, currentTrackIndex, togglePlay, nextTrack } = useMediaStore();
   const { isRunning: isPomoRunning, timeLeft, mode: pomoMode, toggle: togglePomo, reset: resetPomo } = usePomodoroStore();
@@ -132,13 +132,13 @@ export const DynamicActivityCapsule: React.FC<DynamicActivityCapsuleProps> = ({
       <AnimatePresence>
         {isExpanded && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: -4 }}
-            animate={{ opacity: 1, scale: 1, y: 4 }}
-            exit={{ opacity: 0, scale: 0.95, y: -4 }}
+            initial={{ opacity: 0, scale: 0.95, y: placement === 'bottom' ? 6 : -6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: placement === 'bottom' ? 6 : -6 }}
             transition={{ type: 'spring', damping: 24, stiffness: 350 }}
             className={`absolute left-1/2 -translate-x-1/2 ${
-              placement === 'bottom' ? 'bottom-12' : 'top-8'
-            } z-[9500] w-76 rounded-2xl border border-white/15 bg-black/95 p-3.5 text-white shadow-2xl backdrop-blur-2xl`}
+              placement === 'bottom' ? 'bottom-full mb-2.5' : 'top-full mt-2.5'
+            } z-[9500] w-[304px] rounded-2xl border border-white/15 bg-black/95 p-3.5 text-white shadow-2xl backdrop-blur-2xl`}
           >
             {/* Now Playing section */}
             {isPlaying && currentTrack && (

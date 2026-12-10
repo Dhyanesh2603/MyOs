@@ -30,16 +30,16 @@ export const WorkspaceSwitcher: React.FC = () => {
               onClick={() => setActiveWorkspace(space.id)}
               className={`relative flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-all ${
                 isActive
-                  ? 'bg-accent text-accent-fg shadow-sm'
-                  : 'text-content-tertiary hover:bg-surface-hover hover:text-content-primary'
+                  ? 'bg-accent-primary text-accent-fg shadow-sm'
+                  : 'text-content-tertiary hover:bg-surface-subtle hover:text-content-primary'
               }`}
               title={`${space.name} (${count} open windows)`}
             >
-              <span>{space.id}</span>
+              {space.id}
               {count > 0 && (
                 <span
                   className={`h-1 w-1 rounded-full ${
-                    isActive ? 'bg-white' : 'bg-accent'
+                    isActive ? 'bg-white' : 'bg-accent-primary'
                   }`}
                 />
               )}
@@ -51,7 +51,7 @@ export const WorkspaceSwitcher: React.FC = () => {
           <button
             onClick={addWorkspace}
             title="Add Space"
-            className="rounded-md px-1.5 py-0.5 text-content-tertiary hover:bg-surface-hover hover:text-content-primary transition-colors"
+            className="rounded-md px-1.5 py-0.5 text-content-tertiary hover:bg-surface-subtle hover:text-content-primary transition-colors"
           >
             <Plus className="h-3 w-3" />
           </button>
@@ -62,9 +62,9 @@ export const WorkspaceSwitcher: React.FC = () => {
       <button
         onClick={toggleMissionControl}
         title="Mission Control (Ctrl+Up)"
-        className="flex items-center gap-1 rounded-lg border border-border-subtle bg-surface-subtle/50 px-2 py-0.5 text-content-secondary hover:bg-surface-hover hover:text-content-primary transition-all"
+        className="flex items-center gap-1 rounded-lg border border-border-subtle bg-surface-subtle/50 px-2 py-0.5 text-content-secondary hover:bg-surface-subtle hover:text-content-primary transition-all"
       >
-        <LayoutGrid className="h-3 w-3 text-accent" />
+        <LayoutGrid className="h-3 w-3 text-accent-primary" />
         <span className="hidden sm:inline text-[10px] uppercase tracking-wider font-semibold">
           Spaces
         </span>
