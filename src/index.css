@@ -206,7 +206,7 @@ body[data-theme='light'],
 }
 
 /* 1. App Base Canvases (Scoped to Productivity Apps) */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .bg-\[\#0a0b10\],
   .bg-\[\#090a0f\],
   .bg-\[\#08090a\],
@@ -221,13 +221,18 @@ body[data-theme='light'],
   .bg-\[\#0c0e14\],
   .bg-\[\#0d0e14\],
   .bg-\[\#0f141e\],
-  .bg-\[\#090d14\]
+  .bg-\[\#090d14\],
+  .bg-neutral-950,
+  .bg-neutral-950\/40,
+  .bg-neutral-950\/70,
+  .bg-neutral-950\/80,
+  .bg-neutral-950\/90
 ) {
   background-color: #f6f7fb !important;
 }
 
 /* 2. App Sidebars */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .bg-\[\#0e1017\],
   aside.bg-\[\#0e1017\]
 ) {
@@ -236,8 +241,10 @@ body[data-theme='light'],
 }
 
 /* 3. Toolbars, Headers, Footers, and Primary Elevated Cards */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
+  .bg-\[\#0e1017\]\/95,
   .bg-\[\#0f1118\],
+  .bg-\[\#0f141e\]\/90,
   .bg-\[\#10121a\],
   .bg-\[\#111215\],
   .bg-\[\#11131c\],
@@ -253,13 +260,15 @@ body[data-theme='light'],
   .bg-\[\#161822\],
   .bg-\[\#161824\],
   .bg-\[\#0c0d12\],
-  .bg-\[\#121c3b\]
+  .bg-\[\#121c3b\],
+  .bg-neutral-900,
+  .bg-neutral-900\/90
 ) {
   background-color: #ffffff !important;
 }
 
 /* 4. Inner Containers, Secondary Cards, Keypad Buttons, Input Containers */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .bg-\[\#181a24\],
   .bg-\[\#1a1b26\],
   .bg-\[\#1c1d22\],
@@ -272,13 +281,16 @@ body[data-theme='light'],
   .bg-\[\#202436\],
   .bg-\[\#171924\],
   .bg-\[\#141210\],
-  .bg-\[\#17140f\]
+  .bg-\[\#17140f\],
+  .bg-\[\#070b16\]\/60,
+  .bg-\[\#070b16\]\/40,
+  .bg-black\/50
 ) {
   background-color: #f1f3f8 !important;
 }
 
 /* 5. Text Hierarchy in Light Mode */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .text-white,
   .text-neutral-100,
   .text-neutral-200,
@@ -288,7 +300,7 @@ body[data-theme='light'],
   color: #0f172a !important;
 }
 
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .text-neutral-300,
   .text-neutral-400,
   .text-white\/80,
@@ -298,7 +310,7 @@ body[data-theme='light'],
   color: #475569 !important;
 }
 
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .text-neutral-500,
   .text-white\/50,
   .text-white\/40
@@ -307,7 +319,7 @@ body[data-theme='light'],
 }
 
 /* 6. Hairline Borders in Light Mode */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .border-white\/\[0\.04\],
   .border-white\/\[0\.05\],
   .border-white\/\[0\.06\],
@@ -331,7 +343,7 @@ body[data-theme='light'],
 }
 
 /* 7. Translucent Pills and Hover States */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .bg-white\/\[0\.02\],
   .bg-white\/\[0\.03\],
   .bg-white\/\[0\.04\],
@@ -341,7 +353,7 @@ body[data-theme='light'],
   background-color: rgba(0, 0, 0, 0.035) !important;
 }
 
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .bg-white\/\[0\.06\],
   .bg-white\/\[0\.08\],
   .bg-white\/10,
@@ -351,7 +363,7 @@ body[data-theme='light'],
   background-color: rgba(0, 0, 0, 0.065) !important;
 }
 
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   .hover\:bg-white\/5:hover,
   .hover\:bg-white\/\[0\.04\]:hover,
   .hover\:bg-white\/\[0\.05\]:hover,
@@ -364,7 +376,7 @@ body[data-theme='light'],
 }
 
 /* 8. Input Elements in Light Mode */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   input:not([type='checkbox']):not([type='radio']),
   textarea,
   select
@@ -374,15 +386,16 @@ body[data-theme='light'],
   border-color: rgba(0, 0, 0, 0.15) !important;
 }
 
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) input::placeholder,
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) textarea::placeholder {
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) input::placeholder,
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) textarea::placeholder {
   color: #94a3b8 !important;
 }
 
 /* 9. Preserve White Text on High-Intensity Accent Buttons & Badges */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   button[class*='bg-indigo-'],
   button[class*='bg-blue-'],
+  button[class*='bg-sky-'],
   button[class*='bg-emerald-'],
   button[class*='bg-red-'],
   button[class*='bg-rose-'],
@@ -396,9 +409,10 @@ body[data-theme='light'],
   [class*='bg-rose-500'],
   .bg-rose-500
 ),
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) :is(
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
   button[class*='bg-indigo-'],
   button[class*='bg-blue-'],
+  button[class*='bg-sky-'],
   button[class*='bg-emerald-'],
   button[class*='bg-red-'],
   button[class*='bg-rose-'],
@@ -414,18 +428,37 @@ body[data-theme='light'],
   color: #ffffff !important;
 }
 
+/* 9b. Preserve White Text & Icons Inside Dark Overlay Surfaces (Gallery stage/arrows, Settings wallpaper badges) */
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
+  .bg-black\/80,
+  .bg-black\/70
+),
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
+  .bg-black\/80,
+  .bg-black\/70
+) :is(.text-white, .text-neutral-100, .text-neutral-200, svg) {
+  color: #ffffff !important;
+}
+
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) :is(
+  .bg-black\/80,
+  .bg-black\/70
+) :is(.text-neutral-300, .text-neutral-400, .text-neutral-500) {
+  color: #cbd5e1 !important;
+}
+
 /* 10. Primary Button Inversion (bg-white buttons become solid dark with white text in light mode) */
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) button.bg-white {
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) button.bg-white {
   background-color: #0f172a !important;
   color: #ffffff !important;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15) !important;
 }
 
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) button.bg-white:hover {
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) button.bg-white:hover {
   background-color: #1e293b !important;
 }
 
-[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam']) button.bg-white * {
+[data-theme='light'] .onyx-app-viewport:not([data-app-id='terminal'], [data-app-id='code-editor'], [data-app-id='retro-2048'], [data-app-id='cyber-pong'], [data-app-id='snake-arena'], [data-app-id='connect-four'], [data-app-id='synth'], [data-app-id='flowcam'], [data-app-id='flowtape']) button.bg-white * {
   color: #ffffff !important;
 }
 
