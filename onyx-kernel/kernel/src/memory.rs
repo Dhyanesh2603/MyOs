@@ -1,0 +1,93 @@
+use bootloader_api::info::{MemoryRegionKind, MemoryRegions};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use x86_64::registers::control::Cr3;
+use x86_64::structures::paging::{FrameAllocator, OffsetPageTable, PageTable, PhysFrame, Size4KiB};
+use x86_64::{PhysAddr, VirtAddr};
+
+static TOTAL_USABLE_BYTES: AtomicU64 = AtomicU64::new(0);
+static TOTAL_FRAMES: AtomicUsize = AtomicUsize::new(0);
+static ALLOCATED_FRAMES: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy, Debug)]
+pub struct MemoryStats {
+    pub total_usable_bytes: u64,
+    pub total_frames: usize,
+    pub allocated_frames: usize,
+}
+
+pub fn stats() -> MemoryStats {
+    MemoryStats {
+        total_usable_bytes: TOTAL_USABLE_BYTES.load(Ordering::Relaxed),
+        total_frames: TOTAL_FRAMES.load(Ordering::Relaxed),
+        allocated_frames: ALLOCATED_FRAMES.load(Ordering::Relaxed),
+    }
+}
+
+/// Initialize a new `OffsetPageTable` using the active level-4 page table in CR3.
+///
+/// # Safety
+/// The caller must guarantee that the complete physical memory is mapped to virtual
+/// memory at the passed `physical_memory_offset`.
+pub unsafe fn init(physical_memory_offset: VirtAddr) -> OffsetPageTable<'static> {
+    let level_4_table = active_level_4_table(physical_memory_offset);
+    OffsetPageTable::new(level_4_table, physical_memory_offset)
+}
+
+unsafe fn active_level_4_table(physical_memory_offset: VirtAddr) -> &'static mut PageTable {
+    let (level_4_table_frame, _) = Cr3::read();
+    let phys = level_4_table_frame.start_address();
+    let virt = physical_memory_offset + phys.as_u64();
+    let page_table_ptr: *mut PageTable = virt.as_mut_ptr();
+    &mut *page_table_ptr
+}
+
+/// A `FrameAllocator` that yields usable 4 KiB physical frames from the bootloader memory map.
+pub struct BootInfoFrameAllocator {
+    memory_regions: &'static MemoryRegions,
+    next: usize,
+}
+
+impl BootInfoFrameAllocator {
+    /// # Safety
+    /// The caller must guarantee that the passed memory regions are valid and that
+    /// all `Usable` regions are genuinely unused.
+    pub unsafe fn init(memory_regions: &'static MemoryRegions) -> Self {
+        let mut usable_bytes: u64 = 0;
+        let mut frame_count: usize = 0;
+        for region in memory_regions.iter() {
+            if region.kind == MemoryRegionKind::Usable {
+                let len = region.end.saturating_sub(region.start);
+                usable_bytes = usable_bytes.saturating_add(len);
+                frame_count = frame_count.saturating_add((len / 4096) as usize);
+            }
+        }
+        TOTAL_USABLE_BYTES.store(usable_bytes, Ordering::Relaxed);
+        TOTAL_FRAMES.store(frame_count, Ordering::Relaxed);
+        ALLOCATED_FRAMES.store(0, Ordering::Relaxed);
+
+        Self {
+            memory_regions,
+            next: 0,
+        }
+    }
+
+    fn usable_frames(&self) -> impl Iterator<Item = PhysFrame> + '_ {
+        self.memory_regions
+            .iter()
+            .filter(|r| r.kind == MemoryRegionKind::Usable)
+            .map(|r| r.start..r.end)
+            .flat_map(|r| r.step_by(4096))
+            .map(|addr| PhysFrame::containing_address(PhysAddr::new(addr)))
+    }
+}
+
+unsafe impl FrameAllocator<Size4KiB> for BootInfoFrameAllocator {
+    fn allocate_frame(&mut self) -> Option<PhysFrame<Size4KiB>> {
+        let frame = self.usable_frames().nth(self.next);
+        if frame.is_some() {
+            self.next += 1;
+            ALLOCATED_FRAMES.fetch_add(1, Ordering::Relaxed);
+        }
+        frame
+    }
+}
