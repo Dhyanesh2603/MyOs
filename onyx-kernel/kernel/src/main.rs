@@ -7,13 +7,16 @@ extern crate alloc;
 mod allocator;
 mod ata;
 mod diskfs;
+mod dmesg;
 mod elf;
 mod framebuffer;
 mod fs;
 mod gdt;
 mod interrupts;
+mod ipc;
 mod ktest;
 mod memory;
+mod net;
 mod pci;
 mod process;
 mod rtc;
@@ -23,6 +26,7 @@ mod speaker;
 mod syscall;
 mod task;
 mod usermode;
+mod vfs;
 
 use bootloader_api::config::Mapping;
 use bootloader_api::{entry_point, BootInfo, BootloaderConfig};
@@ -49,7 +53,7 @@ pub fn hlt_loop() -> ! {
 
 fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     serial::init();
-    serial_println!("\n=== Onyx Kernel v0.3.0 boot ===");
+    serial_println!("\n=== Onyx Kernel v1.0.0 boot ===");
 
     if let Some(fb) = boot_info.framebuffer.as_mut() {
         framebuffer::init(fb);
@@ -64,7 +68,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     interrupts::init_idt();
     interrupts::init_pics();
     syscall::init();
-    framebuffer::status_ok("IDT, PIC & Syscalls", "IRQ32/33/36 + DPL3 int 0x80 gate");
+    framebuffer::status_ok("IDT, PIC & Syscalls", "IRQ32/33/36 + 10-call DPL3 int 0x80");
 
     let phys_mem_offset = VirtAddr::new(
         boot_info
@@ -76,7 +80,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     let mut frame_allocator =
         unsafe { memory::BootInfoFrameAllocator::init(&boot_info.memory_regions) };
     let mem_stats = memory::stats();
-    framebuffer::status_ok("Paging & Frame Alloc", "OffsetPageTable (CR3) initialized");
+    framebuffer::status_ok("Paging & Frame Alloc", "OffsetPageTable (CR3) + MMIO mapper");
     serial_println!(
         "       usable RAM: {} MiB ({} frames)",
         mem_stats.total_usable_bytes / (1024 * 1024),
@@ -93,15 +97,30 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     let ata_info = ata::identify();
     serial_println!("       RTC: {}  |  PCI devices: {}", dt, pci_count);
     if let Some(ref d) = ata_info {
-        serial_println!("       ATA Slave: {} ({} MiB, {} sectors)", d.model, d.size_mib(), d.sectors_lba28);
-        framebuffer::status_ok("Hardware Drivers", "RTC, PCI, PIT2 speaker & ATA PIO disk");
+        serial_println!(
+            "       ATA Slave: {} ({} MiB, {} sectors)",
+            d.model,
+            d.size_mib(),
+            d.sectors_lba28
+        );
+    }
+    framebuffer::status_ok("Hardware Drivers", "RTC, PCI, PIT2 speaker & ATA PIO disk");
+
+    if let Some(n) = net::init() {
+        serial_println!(
+            "       E1000 MAC: {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}  link={}",
+            n.mac[0], n.mac[1], n.mac[2], n.mac[3], n.mac[4], n.mac[5],
+            if n.link_up { "UP" } else { "DOWN" }
+        );
+        framebuffer::status_ok("Intel E1000 NIC", "8086:100e MMIO mapped, DMA TX ready");
     } else {
-        framebuffer::status_ok("Hardware Drivers", "RTC, PCI & PIT2 speaker (no ATA slave)");
+        framebuffer::status_ok("Network", "no E1000 NIC detected");
     }
 
     fs::init();
+    ipc::init();
     process::init();
-    framebuffer::status_ok("VFS, ELF64 & Procs", "RamFS (/bin/*.elf), OnyxFS, PID 0-2");
+    framebuffer::status_ok("Unified VFS & IPC", "/ (RamFS), /disk (OnyxFS), /proc, pipes");
 
     shell::refresh_status_bar();
 

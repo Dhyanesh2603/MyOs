@@ -5,7 +5,7 @@ use x86_64::instructions::interrupts;
 use x86_64::structures::idt::InterruptStackFrame;
 use x86_64::PrivilegeLevel;
 
-use crate::{allocator, interrupts as irq, memory, rtc, usermode};
+use crate::{allocator, interrupts as irq, memory, rtc, usermode, vfs};
 
 pub const SYS_EXIT: u64 = 0;
 pub const SYS_WRITE: u64 = 1;
@@ -13,6 +13,10 @@ pub const SYS_GETPID: u64 = 2;
 pub const SYS_UPTIME: u64 = 3;
 pub const SYS_MEMINFO: u64 = 4;
 pub const SYS_TIME_EPOCH: u64 = 5;
+pub const SYS_SLEEP: u64 = 6;
+pub const SYS_FILE_READ: u64 = 7;
+pub const SYS_FILE_WRITE: u64 = 8;
+pub const SYS_SYSINFO: u64 = 9;
 
 static SYSCALL_COUNT: AtomicU64 = AtomicU64::new(0);
 
@@ -57,20 +61,24 @@ pub fn invoke(num: u64, arg0: u64, arg1: u64) -> u64 {
     })
 }
 
+fn read_user_str(addr: u64, len: u64, from_user: bool) -> Option<&'static str> {
+    if addr == 0 || len == 0 {
+        return Some("");
+    }
+    let capped = (len as usize).min(4096);
+    if from_user && !usermode::is_valid_user_range(addr, capped as u64) {
+        return None;
+    }
+    let slice = unsafe { core::slice::from_raw_parts(addr as *const u8, capped) };
+    core::str::from_utf8(slice).ok()
+}
+
 fn dispatch_common(num: u64, arg0: u64, arg1: u64, from_user: bool) -> u64 {
     match num {
         SYS_WRITE => {
-            if arg0 == 0 || arg1 == 0 {
-                return 0;
-            }
-            let len = (arg1 as usize).min(4096);
-            if from_user && !usermode::is_valid_user_range(arg0, len as u64) {
-                return u64::MAX;
-            }
-            let slice = unsafe { core::slice::from_raw_parts(arg0 as *const u8, len) };
-            if let Ok(s) = core::str::from_utf8(slice) {
+            if let Some(s) = read_user_str(arg0, arg1, from_user) {
                 crate::kprint!("{}", s);
-                len as u64
+                s.len() as u64
             } else {
                 u64::MAX
             }
@@ -88,6 +96,59 @@ fn dispatch_common(num: u64, arg0: u64, arg1: u64, from_user: bool) -> u64 {
             }
         }
         SYS_TIME_EPOCH => rtc::read_datetime().to_unix_epoch(),
+        SYS_SLEEP => {
+            let ticks = arg0.min(50);
+            let start = irq::ticks();
+            // Briefly wait using non-blocking spin only when safe; avoid halting inside nested CLI.
+            if !from_user {
+                return ticks;
+            }
+            while irq::ticks().wrapping_sub(start) < ticks {
+                core::hint::spin_loop();
+            }
+            ticks
+        }
+        SYS_FILE_READ => {
+            let path = match read_user_str(arg0, arg1, from_user) {
+                Some(p) if !p.is_empty() => p,
+                _ => return u64::MAX,
+            };
+            match vfs::read_bytes(path) {
+                Ok(bytes) => {
+                    let max_copy = 4096usize - 64;
+                    let take = bytes.len().min(max_copy);
+                    let dst = (usermode::USER_SHARED_PAGE + 64) as *mut u8;
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, take);
+                    }
+                    take as u64
+                }
+                Err(_) => u64::MAX,
+            }
+        }
+        SYS_FILE_WRITE => {
+            let path = match read_user_str(arg0, arg1, from_user) {
+                Some(p) if !p.is_empty() => p,
+                _ => return u64::MAX,
+            };
+            if !from_user {
+                return u64::MAX;
+            }
+            let (payload_ptr, payload_len) = unsafe {
+                let ptr_loc = (usermode::USER_SHARED_PAGE + 32) as *const u64;
+                let len_loc = (usermode::USER_SHARED_PAGE + 40) as *const u64;
+                (*ptr_loc, *len_loc)
+            };
+            let payload = match read_user_str(payload_ptr, payload_len, true) {
+                Some(s) => s,
+                None => return u64::MAX,
+            };
+            match vfs::write_file(path, payload) {
+                Ok(()) => payload.len() as u64,
+                Err(_) => u64::MAX,
+            }
+        }
+        SYS_SYSINFO => 0x0001_0000, // v1.0.0 encoded as (major << 16) | (minor << 8) | patch
         _ => u64::MAX,
     }
 }

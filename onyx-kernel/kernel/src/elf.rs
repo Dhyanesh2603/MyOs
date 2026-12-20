@@ -40,18 +40,10 @@ fn read_u32(b: &[u8], off: usize) -> u32 {
 
 fn read_u64(b: &[u8], off: usize) -> u64 {
     u64::from_le_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
+        b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7],
     ])
 }
 
-/// Validates and parses an ELF64 x86_64 executable image.
 pub fn parse(bytes: &[u8]) -> Result<ElfInfo, &'static str> {
     if bytes.len() < EHDR_SIZE {
         return Err("file too small for ELF64 header");
@@ -109,8 +101,6 @@ pub fn parse(bytes: &[u8]) -> Result<ElfInfo, &'static str> {
     })
 }
 
-/// Loads all `PT_LOAD` segments of an ELF64 executable into the Ring-3 user arena
-/// and transfers CPU execution to Ring-3 (`CPL=3`). Returns the process exit code.
 pub fn load_and_exec(bytes: &[u8]) -> Result<i64, &'static str> {
     let info = parse(bytes)?;
     if info.entry < USER_CODE_BASE || info.entry >= USER_CODE_BASE + USER_CODE_SIZE {
@@ -154,99 +144,138 @@ pub fn load_and_exec(bytes: &[u8]) -> Result<i64, &'static str> {
     Ok(usermode::run_user_code(info.entry))
 }
 
-/// Builds a minimal, standards-compliant 64-bit ELF64 `ET_EXEC` binary loaded at `USER_CODE_BASE`.
 pub fn build_user_elf(segment_bytes: &[u8]) -> Vec<u8> {
-    let seg_offset = (EHDR_SIZE + PHDR_SIZE) as u64; // 120
+    let seg_offset = (EHDR_SIZE + PHDR_SIZE) as u64;
     let seg_len = segment_bytes.len() as u64;
     let mut elf = Vec::with_capacity(seg_offset as usize + segment_bytes.len());
 
-    // Elf64_Ehdr (64 bytes)
     elf.extend_from_slice(&ELF_MAGIC);
     elf.push(ELFCLASS64);
     elf.push(ELFDATA2LSB);
-    elf.push(1); // EV_CURRENT
-    elf.push(0); // ELFOSABI_NONE
-    elf.extend_from_slice(&[0u8; 8]); // padding
+    elf.push(1);
+    elf.push(0);
+    elf.extend_from_slice(&[0u8; 8]);
     elf.extend_from_slice(&ET_EXEC.to_le_bytes());
     elf.extend_from_slice(&EM_X86_64.to_le_bytes());
-    elf.extend_from_slice(&1u32.to_le_bytes()); // e_version
-    elf.extend_from_slice(&USER_CODE_BASE.to_le_bytes()); // e_entry
-    elf.extend_from_slice(&(EHDR_SIZE as u64).to_le_bytes()); // e_phoff
-    elf.extend_from_slice(&0u64.to_le_bytes()); // e_shoff
-    elf.extend_from_slice(&0u32.to_le_bytes()); // e_flags
-    elf.extend_from_slice(&(EHDR_SIZE as u16).to_le_bytes()); // e_ehsize
-    elf.extend_from_slice(&(PHDR_SIZE as u16).to_le_bytes()); // e_phentsize
-    elf.extend_from_slice(&1u16.to_le_bytes()); // e_phnum
-    elf.extend_from_slice(&0u16.to_le_bytes()); // e_shentsize
-    elf.extend_from_slice(&0u16.to_le_bytes()); // e_shnum
-    elf.extend_from_slice(&0u16.to_le_bytes()); // e_shstrndx
+    elf.extend_from_slice(&1u32.to_le_bytes());
+    elf.extend_from_slice(&USER_CODE_BASE.to_le_bytes());
+    elf.extend_from_slice(&(EHDR_SIZE as u64).to_le_bytes());
+    elf.extend_from_slice(&0u64.to_le_bytes());
+    elf.extend_from_slice(&0u32.to_le_bytes());
+    elf.extend_from_slice(&(EHDR_SIZE as u16).to_le_bytes());
+    elf.extend_from_slice(&(PHDR_SIZE as u16).to_le_bytes());
+    elf.extend_from_slice(&1u16.to_le_bytes());
+    elf.extend_from_slice(&0u16.to_le_bytes());
+    elf.extend_from_slice(&0u16.to_le_bytes());
+    elf.extend_from_slice(&0u16.to_le_bytes());
 
-    // Elf64_Phdr (56 bytes) — PT_LOAD R|W|X at USER_CODE_BASE
     elf.extend_from_slice(&PT_LOAD.to_le_bytes());
-    elf.extend_from_slice(&7u32.to_le_bytes()); // PF_R | PF_W | PF_X
+    elf.extend_from_slice(&7u32.to_le_bytes());
     elf.extend_from_slice(&seg_offset.to_le_bytes());
-    elf.extend_from_slice(&USER_CODE_BASE.to_le_bytes()); // p_vaddr
-    elf.extend_from_slice(&USER_CODE_BASE.to_le_bytes()); // p_paddr
-    elf.extend_from_slice(&seg_len.to_le_bytes()); // p_filesz
-    elf.extend_from_slice(&seg_len.to_le_bytes()); // p_memsz
-    elf.extend_from_slice(&0x1000u64.to_le_bytes()); // p_align
+    elf.extend_from_slice(&USER_CODE_BASE.to_le_bytes());
+    elf.extend_from_slice(&USER_CODE_BASE.to_le_bytes());
+    elf.extend_from_slice(&seg_len.to_le_bytes());
+    elf.extend_from_slice(&seg_len.to_le_bytes());
+    elf.extend_from_slice(&0x1000u64.to_le_bytes());
 
     elf.extend_from_slice(segment_bytes);
     elf
 }
 
-/// Builds `/bin/hello.elf`: genuine Ring-3 x86_64 machine code that executes:
-///   1. SYS_WRITE("Hello from Ring-3 ELF64 usermode!\n") via `int 0x80`
-///   2. SYS_GETPID() via `int 0x80`
-///   3. SYS_EXIT(0) via `int 0x80`
+fn emit_mov_rbx_mbox(code: &mut Vec<u8>) {
+    code.extend_from_slice(&[0x48, 0xBB]);
+    code.extend_from_slice(&USER_SHARED_PAGE.to_le_bytes());
+}
+
+fn emit_syscall(code: &mut Vec<u8>, num: u32, arg0: u64, arg1: u32) {
+    code.extend_from_slice(&[0x48, 0xC7, 0x03]);
+    code.extend_from_slice(&num.to_le_bytes());
+    code.extend_from_slice(&[0x48, 0xB8]);
+    code.extend_from_slice(&arg0.to_le_bytes());
+    code.extend_from_slice(&[0x48, 0x89, 0x43, 0x08]);
+    code.extend_from_slice(&[0x48, 0xC7, 0x43, 0x10]);
+    code.extend_from_slice(&arg1.to_le_bytes());
+    code.extend_from_slice(&[0xCD, 0x80]);
+}
+
+/// `/bin/hello.elf`: SYS_WRITE + SYS_GETPID + SYS_EXIT(0) in Ring-3.
 pub fn build_hello_elf() -> Vec<u8> {
     let msg = b"Hello from Ring-3 ELF64 usermode!\n";
     let msg_addr = USER_CODE_BASE + 0x100;
-    let mbox = USER_SHARED_PAGE;
-
-    let mut code: Vec<u8> = Vec::new();
-    // mov rbx, USER_SHARED_PAGE
-    code.extend_from_slice(&[0x48, 0xBB]);
-    code.extend_from_slice(&mbox.to_le_bytes());
-
-    // SYS_WRITE (num = 1, arg0 = msg_addr, arg1 = msg.len())
-    // mov qword ptr [rbx + 0], 1
-    code.extend_from_slice(&[0x48, 0xC7, 0x03, 0x01, 0x00, 0x00, 0x00]);
-    // mov rax, msg_addr ; mov [rbx + 8], rax
-    code.extend_from_slice(&[0x48, 0xB8]);
-    code.extend_from_slice(&msg_addr.to_le_bytes());
-    code.extend_from_slice(&[0x48, 0x89, 0x43, 0x08]);
-    // mov qword ptr [rbx + 16], msg.len()
-    code.extend_from_slice(&[0x48, 0xC7, 0x43, 0x10]);
-    code.extend_from_slice(&(msg.len() as u32).to_le_bytes());
-    // int 0x80
-    code.extend_from_slice(&[0xCD, 0x80]);
-
-    // SYS_GETPID (num = 2, arg0 = 0, arg1 = 0)
-    code.extend_from_slice(&[0x48, 0xC7, 0x03, 0x02, 0x00, 0x00, 0x00]);
-    code.extend_from_slice(&[0x48, 0xC7, 0x43, 0x08, 0x00, 0x00, 0x00, 0x00]);
-    code.extend_from_slice(&[0x48, 0xC7, 0x43, 0x10, 0x00, 0x00, 0x00, 0x00]);
-    code.extend_from_slice(&[0xCD, 0x80]);
-
-    // SYS_EXIT (num = 0, arg0 = 0, arg1 = 0)
-    code.extend_from_slice(&[0x48, 0xC7, 0x03, 0x00, 0x00, 0x00, 0x00]);
-    code.extend_from_slice(&[0x48, 0xC7, 0x43, 0x08, 0x00, 0x00, 0x00, 0x00]);
-    code.extend_from_slice(&[0x48, 0xC7, 0x43, 0x10, 0x00, 0x00, 0x00, 0x00]);
-    code.extend_from_slice(&[0xCD, 0x80]);
-
-    // Fallback spin (unreachable)
+    let mut code = Vec::new();
+    emit_mov_rbx_mbox(&mut code);
+    emit_syscall(&mut code, 1, msg_addr, msg.len() as u32);
+    emit_syscall(&mut code, 2, 0, 0);
+    emit_syscall(&mut code, 0, 0, 0);
     code.extend_from_slice(&[0xEB, 0xFE]);
-
-    assert!(code.len() <= 0x100);
-    code.resize(0x100, 0x90); // NOP pad to 0x100
+    code.resize(0x100, 0x90);
     code.extend_from_slice(msg);
-
     build_user_elf(&code)
 }
 
-/// Builds `/bin/fault.elf`: intentionally executes privileged `cli` in Ring-3 (`CPL=3`)
-/// to trigger `#GP` and prove hardware privilege isolation returns cleanly to Ring-0.
+/// `/bin/fault.elf`: Executes privileged `cli` in CPL=3 to trigger isolated `#GP`.
 pub fn build_fault_elf() -> Vec<u8> {
-    let code = [0xFAu8, 0xEB, 0xFE]; // cli; jmp $
+    let code = [0xFAu8, 0xEB, 0xFE];
+    build_user_elf(&code)
+}
+
+/// `/bin/bench.elf`: Executes 100 real Ring-3 -> Ring-0 `SYS_GETPID` (`int 0x80`) syscalls in a loop.
+pub fn build_bench_elf() -> Vec<u8> {
+    let msg = b"Ring-3 bench: 100 syscalls completed!\n";
+    let msg_addr = USER_CODE_BASE + 0x100;
+    let mut code = Vec::new();
+    emit_mov_rbx_mbox(&mut code);
+    // mov rcx, 100
+    code.extend_from_slice(&[0x48, 0xC7, 0xC1, 0x64, 0x00, 0x00, 0x00]);
+    // loop_start:
+    let loop_start = code.len();
+    emit_syscall(&mut code, 2, 0, 0);
+    // dec rcx ; jnz loop_start
+    code.extend_from_slice(&[0x48, 0xFF, 0xC9]);
+    let rel = (loop_start as isize) - ((code.len() + 2) as isize);
+    code.extend_from_slice(&[0x75, rel as u8]);
+    // SYS_WRITE + SYS_EXIT(0)
+    emit_syscall(&mut code, 1, msg_addr, msg.len() as u32);
+    emit_syscall(&mut code, 0, 0, 0);
+    code.extend_from_slice(&[0xEB, 0xFE]);
+    assert!(code.len() <= 0x100);
+    code.resize(0x100, 0x90);
+    code.extend_from_slice(msg);
+    build_user_elf(&code)
+}
+
+/// `/bin/disktest.elf`: Ring-3 ELF64 binary writing directly to persistent `/disk/ring3.txt` via `SYS_FILE_WRITE`.
+pub fn build_disktest_elf() -> Vec<u8> {
+    let path = b"/disk/ring3.txt";
+    let payload = b"Written from Ring-3 ELF64!\n";
+    let msg = b"Ring-3 disktest: wrote /disk/ring3.txt\n";
+
+    let path_addr = USER_CODE_BASE + 0x100;
+    let payload_addr = USER_CODE_BASE + 0x140;
+    let msg_addr = USER_CODE_BASE + 0x180;
+
+    let mut code = Vec::new();
+    emit_mov_rbx_mbox(&mut code);
+    // Store payload_ptr at [rbx + 32] and payload_len at [rbx + 40]
+    code.extend_from_slice(&[0x48, 0xB8]);
+    code.extend_from_slice(&payload_addr.to_le_bytes());
+    code.extend_from_slice(&[0x48, 0x89, 0x43, 0x20]);
+    code.extend_from_slice(&[0x48, 0xC7, 0x43, 0x28]);
+    code.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    // SYS_FILE_WRITE (num = 8, arg0 = path_addr, arg1 = path.len())
+    emit_syscall(&mut code, 8, path_addr, path.len() as u32);
+    // SYS_WRITE (num = 1, arg0 = msg_addr, arg1 = msg.len())
+    emit_syscall(&mut code, 1, msg_addr, msg.len() as u32);
+    // SYS_EXIT(0)
+    emit_syscall(&mut code, 0, 0, 0);
+    code.extend_from_slice(&[0xEB, 0xFE]);
+
+    assert!(code.len() <= 0x100);
+    code.resize(0x100, 0x90);
+    code.extend_from_slice(path);
+    code.resize(0x140, 0x00);
+    code.extend_from_slice(payload);
+    code.resize(0x180, 0x00);
+    code.extend_from_slice(msg);
     build_user_elf(&code)
 }
