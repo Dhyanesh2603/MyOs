@@ -110,6 +110,7 @@ export const PocketSynthApp: React.FC<AppProps> = () => {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [bpm, setBpm] = useState<number>(115);
   const [currentStep, setCurrentStep] = useState<number>(0);
+  const currentStepRef = useRef<number>(0);
   const [grid, setGrid] = useState<boolean[][]>(PRESETS.lofi.pattern);
   const [pressedKeys, setPressedKeys] = useState<Set<string>>(new Set());
 
@@ -352,22 +353,45 @@ export const PocketSynthApp: React.FC<AppProps> = () => {
     };
   }, [startNote, stopNote]);
 
+  // Cleanup active audio voices and close AudioContext on unmount
+  useEffect(() => {
+    return () => {
+      activeVoicesRef.current.forEach(({ osc }) => {
+        try {
+          osc.stop();
+        } catch {
+          // Ignore already-stopped oscillators
+        }
+      });
+      activeVoicesRef.current.clear();
+
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        audioCtxRef.current.close().catch(() => {});
+      }
+      audioCtxRef.current = null;
+      masterGainRef.current = null;
+      filterNodeRef.current = null;
+      delayNodeRef.current = null;
+      delayGainRef.current = null;
+      analyserRef.current = null;
+    };
+  }, []);
+
   // Step Sequencer Clock
   useEffect(() => {
     if (!isPlaying) return;
 
     const msPerStep = (60000 / bpm) / 4;
     const interval = setInterval(() => {
-      setCurrentStep((prev) => {
-        const next = (prev + 1) % 16;
-        // Trigger drum sound on each active track
-        for (let track = 0; track < 4; track++) {
-          if (grid[track]?.[next]) {
-            playDrumSound(track);
-          }
+      const next = (currentStepRef.current + 1) % 16;
+      currentStepRef.current = next;
+      setCurrentStep(next);
+      // Trigger drum sound on each active track outside React state updater
+      for (let track = 0; track < 4; track++) {
+        if (grid[track]?.[next]) {
+          playDrumSound(track);
         }
-        return next;
-      });
+      }
     }, msPerStep);
 
     return () => clearInterval(interval);

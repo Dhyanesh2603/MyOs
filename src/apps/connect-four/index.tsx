@@ -24,10 +24,25 @@ type AIDifficulty = 'easy' | 'medium' | 'hard';
 const ROWS = 6;
 const COLS = 7;
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
 function playTone(freq: number, type: OscillatorType = 'sine', duration = 0.08, volume = 0.15) {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -171,6 +186,9 @@ export const ConnectFourApp: React.FC<AppProps> = () => {
     if (soundEnabled) playTone(freq, type, dur);
   }, [soundEnabled]);
 
+  const handleDropRef = useRef<(col: number, fromRemote?: boolean) => void>(() => {});
+  const handleResetBoardRef = useRef<(fromRemote?: boolean) => void>(() => {});
+
   // AirBridge sync channel
   useEffect(() => {
     if (mode === 'airbridge') {
@@ -180,9 +198,9 @@ export const ConnectFourApp: React.FC<AppProps> = () => {
       channel.onmessage = (e) => {
         const msg = e.data;
         if (msg.type === 'DROP_TOKEN') {
-          handleDrop(msg.col, true);
+          handleDropRef.current(msg.col, true);
         } else if (msg.type === 'RESET_GAME') {
-          handleResetBoard(true);
+          handleResetBoardRef.current(true);
         }
       };
 
@@ -305,6 +323,9 @@ export const ConnectFourApp: React.FC<AppProps> = () => {
       channelRef.current.postMessage({ type: 'RESET_GAME' });
     }
   };
+
+  handleDropRef.current = handleDrop;
+  handleResetBoardRef.current = handleResetBoard;
 
   const handleUndo = () => {
     if (history.length === 0 || winInfo) return;

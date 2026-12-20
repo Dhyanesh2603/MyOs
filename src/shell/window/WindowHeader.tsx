@@ -2,7 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import type { WindowPosition, WindowState } from '@contracts/window';
 import { clampPosition, DEFAULT_INSETS } from '@core/window/geometry';
 import { useWindowStore, type SnapTarget } from '@core/window/windowStore';
-import { useFancyZonesStore } from '@core/window/fancyZonesStore';
+import { useFancyZonesStore, type FancyZoneId } from '@core/window/fancyZonesStore';
 import { soundEngine } from '@core/audio/soundEngine';
 import { Minus, Square, Copy, X } from 'lucide-react';
 import { IosAppIcon } from '@shell/icons/IosAppIcon';
@@ -94,9 +94,19 @@ export const WindowHeader: React.FC<WindowHeaderProps> = React.memo(({ windowSta
 
     pendingPosRef.current = clamped;
 
-    // FancyZones Shift-drag trigger
-    if (e.shiftKey) {
-      useFancyZonesStore.getState().showOverlay(windowState.id);
+    // FancyZones Shift-drag trigger & pointer-capture-safe zone hit-testing
+    const fancyStore = useFancyZonesStore.getState();
+    if (e.shiftKey && !fancyStore.isOverlayVisible) {
+      fancyStore.showOverlay(windowState.id);
+    }
+    if (useFancyZonesStore.getState().isOverlayVisible) {
+      const hitEl = document
+        .elementsFromPoint(e.clientX, e.clientY)
+        .find((el): el is HTMLElement => el instanceof HTMLElement && el.hasAttribute('data-fancy-zone'));
+      const hitZone = (hitEl?.dataset.fancyZone as FancyZoneId | undefined) ?? null;
+      if (useFancyZonesStore.getState().activeZoneId !== hitZone) {
+        useFancyZonesStore.getState().setActiveZone(hitZone);
+      }
     }
 
     // Detect Aero Snap edge proximity
@@ -136,9 +146,16 @@ export const WindowHeader: React.FC<WindowHeaderProps> = React.memo(({ windowSta
       rafRef.current = null;
     }
 
-    const activeZone = useFancyZonesStore.getState().activeZoneId;
+    const fancyState = useFancyZonesStore.getState();
+    let activeZone = fancyState.activeZoneId;
+    if (!activeZone && fancyState.isOverlayVisible) {
+      const hitEl = document
+        .elementsFromPoint(e.clientX, e.clientY)
+        .find((el): el is HTMLElement => el instanceof HTMLElement && el.hasAttribute('data-fancy-zone'));
+      activeZone = (hitEl?.dataset.fancyZone as FancyZoneId | undefined) ?? null;
+    }
     if (activeZone) {
-      useFancyZonesStore.getState().snapWindowToZone(windowState.id, activeZone);
+      fancyState.snapWindowToZone(windowState.id, activeZone);
       activeSnapRef.current = null;
       useWindowStore.getState().setSnapPreview(null);
     } else {

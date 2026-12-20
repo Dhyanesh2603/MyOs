@@ -4,11 +4,15 @@ const DB_NAME = 'FlowOS_Storage';
 const DB_VERSION = 1;
 const STORE_NAME = 'vfs_nodes';
 
+let dbPromise: Promise<IDBDatabase> | null = null;
+
 /**
- * Open or upgrade the FlowOS IndexedDB instance.
+ * Open or upgrade the FlowOS IndexedDB instance (cached singleton connection).
  */
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
     request.onupgradeneeded = (event) => {
@@ -18,9 +22,25 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error);
+    };
   });
+
+  return dbPromise;
 }
 
 export const vfsDB = {

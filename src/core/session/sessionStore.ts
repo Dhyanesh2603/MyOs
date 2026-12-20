@@ -17,8 +17,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   lock: () => set({ isLocked: true }),
 
   unlock: (pin?: string) => {
-    // If no pin provided or pin matches, unlock
-    if (!pin || pin === get().pinCode) {
+    // Allow explicit no-arg quick bypass (`unlock()`), otherwise require exact PIN match
+    if (pin === undefined || pin === get().pinCode) {
       set({ isLocked: false });
       return true;
     }

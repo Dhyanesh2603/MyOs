@@ -31,6 +31,7 @@ export function getBaseName(path: string): string {
 
 class VFSService {
   private isInitialized = false;
+  private initPromise: Promise<void> | null = null;
 
   /**
    * Initializes the VFS. Seeds default root directories and welcome files
@@ -38,7 +39,17 @@ class VFSService {
    */
   public async init(): Promise<void> {
     if (this.isInitialized) return;
+    if (this.initPromise) return this.initPromise;
 
+    this.initPromise = this.runInit().catch((err) => {
+      this.initPromise = null;
+      throw err;
+    });
+
+    return this.initPromise;
+  }
+
+  private async runInit(): Promise<void> {
     const rootNode = await vfsDB.get('/');
     if (!rootNode) {
       // Seed initial file tree

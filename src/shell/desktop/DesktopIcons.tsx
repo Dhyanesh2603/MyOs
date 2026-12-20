@@ -205,7 +205,7 @@ export const DesktopIcons: React.FC = () => {
     };
 
     window.addEventListener('pointerdown', handleGlobalPointerDown);
-    return () => window.removeEventListener('pointerdown', handleGlobalPointerDown, true);
+    return () => window.removeEventListener('pointerdown', handleGlobalPointerDown);
   }, [setSelectedId]);
 
   const handleDragStart = (id: string, initialPos: IconPosition) => {
