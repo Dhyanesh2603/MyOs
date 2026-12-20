@@ -46,19 +46,25 @@ impl RamFs {
 
         let _ = fs.write_abs(
             "/etc/os-release",
-            "NAME=\"Onyx Kernel\"\nVERSION=\"0.3.0\"\nARCH=\"x86_64\"\nMODE=\"Ring-0 + Ring-3 #![no_std] Rust\"\n",
+            "NAME=\"Onyx Kernel\"\nVERSION=\"1.0.0\"\nARCH=\"x86_64\"\nMODE=\"Ring-0 + Ring-3 #![no_std] Rust\"\n",
         );
         let _ = fs.write_abs(
             "/etc/motd",
-            "Welcome to Onyx Kernel v0.3.0 (Ring-0 + Ring-3 ELF64 + Persistent OnyxFS).\nType 'help' for commands, 'ktest' for 10 self-tests, or 'exec /bin/hello.elf'.\n",
+            "Welcome to Onyx Kernel v1.0.0 — Complete Bare-Metal x86_64 OS.\nType 'help', 'ktest' (14 tests), 'netinfo', or 'sh /etc/init.sh'.\n",
+        );
+        let _ = fs.write_abs(
+            "/etc/init.sh",
+            "# Onyx OS startup script\nuname\ndate\nnetinfo\ncat /proc/version\n",
         );
         let _ = fs.write_abs(
             "/home/readme.txt",
-            "Onyx Kernel v0.3.0\n------------------\nIn-memory RamFS + persistent ATA OnyxFS disk filesystem.\n\nTry:\n  ktest\n  elfinfo /bin/hello.elf\n  exec /bin/hello.elf\n  exec /bin/fault.elf\n  diskinfo\n  diskformat\n  diskwrite boot.log Persisted!\n  diskcat boot.log\n",
+            "Onyx Kernel v1.0.0\n------------------\nUnified VFS: RamFS (/), persistent ATA OnyxFS (/disk), live telemetry (/proc).\n\nTry:\n  ktest\n  netinfo\n  ping 10.0.2.2\n  exec /bin/bench.elf\n  exec /bin/disktest.elf\n  sh /etc/init.sh\n  lspci | grep Intel\n  uname > /disk/ver.txt\n",
         );
 
         let _ = fs.write_bytes_abs("/bin/hello.elf", elf::build_hello_elf());
         let _ = fs.write_bytes_abs("/bin/fault.elf", elf::build_fault_elf());
+        let _ = fs.write_bytes_abs("/bin/bench.elf", elf::build_bench_elf());
+        let _ = fs.write_bytes_abs("/bin/disktest.elf", elf::build_disktest_elf());
 
         fs
     }
