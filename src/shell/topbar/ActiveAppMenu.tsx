@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useWindowStore } from '@core/window/windowStore';
 import { appRegistry } from '@core/process/registry';
 import { useProcessStore } from '@core/process/processStore';
+import { useShortcutsModalStore } from '@shell/dialogs/ShortcutsModal';
 
 interface MenuDropdownProps {
   label: string;
@@ -172,7 +173,7 @@ export const ActiveAppMenu: React.FC = () => {
           {
             label: 'Keyboard Shortcuts',
             action: () => {
-              useWindowStore.getState().setSnapPreview(null);
+              useShortcutsModalStore.getState().open();
             },
           },
         ]}

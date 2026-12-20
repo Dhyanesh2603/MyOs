@@ -76,11 +76,15 @@ export const AcademicsView: React.FC = () => {
   const activeSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
 
   // Calculate projected CGPA based on simulated semester GPA
-  const simulatedCgpa = (
-    (cgpaPlan.currentCgpa * cgpaPlan.totalCreditsCompleted +
-      simulatedSemesterGpa * cgpaPlan.semesterTargetCredits) /
-    (cgpaPlan.totalCreditsCompleted + cgpaPlan.semesterTargetCredits)
-  ).toFixed(2);
+  const totalPlannedCredits = cgpaPlan.totalCreditsCompleted + cgpaPlan.semesterTargetCredits;
+  const simulatedCgpa =
+    totalPlannedCredits > 0
+      ? (
+          (cgpaPlan.currentCgpa * cgpaPlan.totalCreditsCompleted +
+            simulatedSemesterGpa * cgpaPlan.semesterTargetCredits) /
+          totalPlannedCredits
+        ).toFixed(2)
+      : '0.00';
 
   const lowAttendanceSubjects = subjects.filter(
     (s) => s.attendance.total > 0 && (s.attendance.attended / s.attendance.total) * 100 < s.attendance.minimumTarget
@@ -270,21 +274,29 @@ export const AcademicsView: React.FC = () => {
           <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
           <div className="flex-1">
             <div className="font-semibold text-rose-300 uppercase tracking-wider text-[11px] font-mono">
-              Mandatory Attendance Warning (&lt;75%)
+              Mandatory Attendance Warning
             </div>
             <div className="mt-1 text-neutral-300 leading-relaxed">
               {lowAttendanceSubjects.map((s) => {
                 const total = s.attendance.total || 1;
+                const targetPct = s.attendance.minimumTarget;
                 const pct = Math.round((s.attendance.attended / total) * 100);
-                const needed = Math.ceil(
-                  (s.attendance.minimumTarget * total - 100 * s.attendance.attended) /
-                    (100 - s.attendance.minimumTarget)
-                );
+                const recoverable = targetPct < 100;
+                const needed = recoverable
+                  ? Math.ceil((targetPct * total - 100 * s.attendance.attended) / (100 - targetPct))
+                  : 0;
                 return (
                   <span key={s.id} className="block mt-0.5">
                     <strong>{s.code} ({s.name})</strong> is currently at{' '}
-                    <span className="text-rose-400 font-bold">{pct}%</span>. You must attend the next{' '}
-                    <span className="text-white font-bold">{Math.max(1, needed)} consecutive classes</span> to recover 75%.
+                    <span className="text-rose-400 font-bold">{pct}%</span>.{' '}
+                    {recoverable ? (
+                      <>
+                        You must attend the next{' '}
+                        <span className="text-white font-bold">{Math.max(1, needed)} consecutive classes</span> to recover {targetPct}%.
+                      </>
+                    ) : (
+                      <>Target of {targetPct}% cannot be recovered mathematically after an absence.</>
+                    )}
                   </span>
                 );
               })}

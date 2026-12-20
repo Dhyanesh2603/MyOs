@@ -35,6 +35,29 @@ export const FlowCamApp: React.FC<AppProps> = () => {
   const writeFile = useVFSStore((s) => s.writeFile);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const isBurstingRef = useRef(false);
+
+  const scheduleTimer = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (countdownIntervalRef.current) {
+        clearInterval(countdownIntervalRef.current);
+        countdownIntervalRef.current = null;
+      }
+      timersRef.current.forEach((t) => clearTimeout(t));
+      timersRef.current = [];
+    };
+  }, []);
 
   const [streamActive, setStreamActive] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterShader>('normal');
@@ -51,17 +74,23 @@ export const FlowCamApp: React.FC<AppProps> = () => {
   // Initialize camera stream or fallback generator
   useEffect(() => {
     let stream: MediaStream | null = null;
+    let cancelled = false;
 
     async function initCamera() {
       try {
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          stream = await navigator.mediaDevices.getUserMedia({
+          const acquired = await navigator.mediaDevices.getUserMedia({
             video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
             audio: false,
           });
+          if (cancelled) {
+            acquired.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          stream = acquired;
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
-            videoRef.current.play();
+            videoRef.current.play().catch(() => {});
             setStreamActive(true);
           }
         }
@@ -73,6 +102,7 @@ export const FlowCamApp: React.FC<AppProps> = () => {
     initCamera();
 
     return () => {
+      cancelled = true;
       if (stream) {
         stream.getTracks().forEach((track) => track.stop());
       }
@@ -269,7 +299,7 @@ export const FlowCamApp: React.FC<AppProps> = () => {
 
     soundEngine.playSnap();
     setIsFlashing(true);
-    setTimeout(() => setIsFlashing(false), 120);
+    scheduleTimer(() => setIsFlashing(false), 120);
 
     const dataUrl = canvas.toDataURL('image/png');
     const photoId = `photo_${Date.now()}`;
@@ -286,26 +316,30 @@ export const FlowCamApp: React.FC<AppProps> = () => {
       const filename = `OnyxCam_${Date.now()}.png`;
       await writeFile(`/home/user/Pictures/${filename}`, dataUrl);
       setJustSaved(filename);
-      setTimeout(() => setJustSaved(null), 3000);
+      scheduleTimer(() => setJustSaved(null), 3000);
     } catch {}
-  }, [writeFile]);
+  }, [writeFile, scheduleTimer]);
 
   /**
    * Handle Shutter trigger with countdown or burst
    */
   const handleShutter = () => {
+    if (countdownIntervalRef.current || isBurstingRef.current) return;
     soundEngine.playClick();
 
     if (timerDuration > 0) {
       setCountdown(timerDuration);
       let remaining = timerDuration;
-      const interval = setInterval(() => {
+      countdownIntervalRef.current = setInterval(() => {
         remaining -= 1;
         if (remaining > 0) {
           setCountdown(remaining);
           soundEngine.playClick();
         } else {
-          clearInterval(interval);
+          if (countdownIntervalRef.current) {
+            clearInterval(countdownIntervalRef.current);
+            countdownIntervalRef.current = null;
+          }
           setCountdown(null);
           if (isBurstMode) {
             runBurst();
@@ -324,9 +358,13 @@ export const FlowCamApp: React.FC<AppProps> = () => {
   };
 
   const runBurst = () => {
+    isBurstingRef.current = true;
     captureSnapshot();
-    setTimeout(() => captureSnapshot(), 350);
-    setTimeout(() => captureSnapshot(), 700);
+    scheduleTimer(() => captureSnapshot(), 350);
+    scheduleTimer(() => {
+      captureSnapshot();
+      isBurstingRef.current = false;
+    }, 700);
   };
 
   return (

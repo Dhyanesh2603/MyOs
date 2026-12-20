@@ -41,20 +41,53 @@ export const DynamicIsland: React.FC = () => {
     };
   }, []);
 
+  // Drive Pomodoro timer from the always-mounted DynamicIsland
+  useEffect(() => {
+    if (!isPomoRunning) return;
+    const interval = setInterval(() => {
+      usePomodoroStore.getState().tick();
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isPomoRunning]);
+
   // Battery API
   useEffect(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const nav = navigator as any;
-    if (nav.getBattery) {
-      nav.getBattery().then((b: any) => {
+    if (!nav.getBattery) {
+      setBatteryLevel(100);
+      return;
+    }
+    let cancelled = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let battery: any = null;
+    const onLevel = () => {
+      if (!cancelled && battery) setBatteryLevel(Math.round(battery.level * 100));
+    };
+    const onCharging = () => {
+      if (!cancelled && battery) setIsCharging(battery.charging);
+    };
+    nav
+      .getBattery()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .then((b: any) => {
+        if (cancelled) return;
+        battery = b;
         setBatteryLevel(Math.round(b.level * 100));
         setIsCharging(b.charging);
-        b.addEventListener('levelchange', () => setBatteryLevel(Math.round(b.level * 100)));
-        b.addEventListener('chargingchange', () => setIsCharging(b.charging));
-      }).catch(() => setBatteryLevel(100));
-    } else {
-      setBatteryLevel(100);
-    }
+        b.addEventListener('levelchange', onLevel);
+        b.addEventListener('chargingchange', onCharging);
+      })
+      .catch(() => {
+        if (!cancelled) setBatteryLevel(100);
+      });
+    return () => {
+      cancelled = true;
+      if (battery) {
+        battery.removeEventListener('levelchange', onLevel);
+        battery.removeEventListener('chargingchange', onCharging);
+      }
+    };
   }, []);
 
   const hasMedia = isPlaying && !!currentTrack;

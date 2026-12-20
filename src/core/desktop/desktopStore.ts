@@ -51,7 +51,12 @@ function loadSavedPositions(shortcuts: DesktopShortcut[]): Record<string, IconPo
   let loaded: Record<string, IconPosition> = {};
   try {
     const raw = localStorage.getItem(POSITIONS_STORAGE_KEY);
-    if (raw) loaded = JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        loaded = parsed;
+      }
+    }
   } catch {}
 
   const maxRows = getMaxRows();
@@ -152,13 +157,33 @@ export const useDesktopStore = create<DesktopStoreState>((set, get) => ({
   setSelectedIconId: (id) => set((s) => (s.selectedIconId === id ? s : { selectedIconId: id })),
 
   setLayoutMode: (mode) => {
-    localStorage.setItem(LAYOUT_MODE_KEY, mode);
+    try {
+      localStorage.setItem(LAYOUT_MODE_KEY, mode);
+    } catch {}
     set({ layoutMode: mode });
     if (mode === 'grid') {
       const current = get().positions;
       const snapped: Record<string, IconPosition> = {};
+      const occupied = new Set<string>();
+      const maxRows = getMaxRows();
       for (const [id, pos] of Object.entries(current)) {
-        snapped[id] = snapToGrid(pos.x, pos.y);
+        let candidate = snapToGrid(pos.x, pos.y);
+        let key = `${candidate.x},${candidate.y}`;
+        if (occupied.has(key)) {
+          let col = 0;
+          let row = 0;
+          while (occupied.has(`${ORIGIN_X + col * GRID_WIDTH},${ORIGIN_Y + row * GRID_HEIGHT}`)) {
+            row++;
+            if (row >= maxRows) {
+              row = 0;
+              col++;
+            }
+          }
+          candidate = { x: ORIGIN_X + col * GRID_WIDTH, y: ORIGIN_Y + row * GRID_HEIGHT };
+          key = `${candidate.x},${candidate.y}`;
+        }
+        occupied.add(key);
+        snapped[id] = candidate;
       }
       try {
         localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(snapped));
@@ -168,6 +193,22 @@ export const useDesktopStore = create<DesktopStoreState>((set, get) => ({
   },
 
   updatePosition: (id, rawX, rawY) => {
+    const mode = get().layoutMode;
+    if (mode === 'freeform') {
+      const freePos = {
+        x: Math.max(0, Math.round(rawX)),
+        y: Math.max(0, Math.round(rawY)),
+      };
+      set((state) => {
+        const nextPositions = { ...state.positions, [id]: freePos };
+        try {
+          localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(nextPositions));
+        } catch {}
+        return { positions: nextPositions };
+      });
+      return;
+    }
+
     const finalPos = snapToGrid(rawX, rawY);
 
     set((state) => {

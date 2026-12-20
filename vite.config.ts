@@ -2,6 +2,38 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
 
+function parseIpv6Hextets(addr: string): number[] | null {
+  let clean = addr;
+  const v4Tail = clean.match(/^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4Tail) {
+    const [, prefix, aS, bS, cS, dS] = v4Tail;
+    const nums = [aS, bS, cS, dS].map(Number);
+    if (nums.some((n) => n > 255)) return null;
+    const [a, b, c, d] = nums as [number, number, number, number];
+    clean = `${prefix}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - (left.length + right.length);
+  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 0)) {
+    return null;
+  }
+  const parts = halves.length === 2 ? [...left, ...Array<string>(missing).fill('0'), ...right] : left;
+  if (parts.length !== 8) return null;
+  const hextets: number[] = [];
+  for (const p of parts) {
+    if (!/^[0-9a-f]{1,4}$/i.test(p)) return null;
+    hextets.push(parseInt(p, 16));
+  }
+  return hextets;
+}
+
+function isGoogleHost(hostname: string): boolean {
+  return /(^|\.)google\.[a-z.]+$/i.test(hostname);
+}
+
 function isPrivateOrLocalHost(host: string): boolean {
   const clean = host.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
   if (
@@ -9,10 +41,7 @@ function isPrivateOrLocalHost(host: string): boolean {
     clean.endsWith('.localhost') ||
     clean.endsWith('.local') ||
     clean.endsWith('.internal') ||
-    clean === '0.0.0.0' ||
-    clean === '::' ||
-    clean === '::1' ||
-    clean === '0:0:0:0:0:0:0:1'
+    clean === '0.0.0.0'
   ) {
     return true;
   }
@@ -31,28 +60,28 @@ function isPrivateOrLocalHost(host: string): boolean {
   }
 
   if (clean.includes(':')) {
-    const v4MappedDotted = clean.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-    if (v4MappedDotted && v4MappedDotted[1]) {
-      return isPrivateOrLocalHost(v4MappedDotted[1]);
+    const h = parseIpv6Hextets(clean);
+    if (!h) return true;
+    const [h0, h1, h2, h3, h4, h5, h6, h7] = h as [
+      number, number, number, number, number, number, number, number,
+    ];
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) {
+      const a = (h6 >> 8) & 0xff;
+      const b = h6 & 0xff;
+      const c = (h7 >> 8) & 0xff;
+      const d = h7 & 0xff;
+      return isPrivateOrLocalHost(`${a}.${b}.${c}.${d}`);
     }
-    const v4MappedHex = clean.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-    if (v4MappedHex && v4MappedHex[1] && v4MappedHex[2]) {
-      const hi = parseInt(v4MappedHex[1], 16);
-      const lo = parseInt(v4MappedHex[2], 16);
-      return isPrivateOrLocalHost(
-        `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
-      );
-    }
-    const firstHextet = clean.split(':')[0] || '';
-    if (
-      firstHextet.startsWith('fc') ||
-      firstHextet.startsWith('fd') ||
-      /^fe[89ab]/i.test(firstHextet) ||
-      firstHextet.startsWith('ff')
-    ) {
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return true;
+    if (h0 === 0x0064 && h1 === 0xff9b && ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 0x0001)) {
       return true;
     }
-    if (/^[0:]+1?$/.test(clean)) return true;
+    if (h0 === 0x2002 || (h0 === 0x2001 && h1 === 0)) return true;
+    if ((h0 & 0xfe00) === 0xfc00) return true;
+    if ((h0 & 0xffc0) === 0xfe80) return true;
+    if ((h0 & 0xffc0) === 0xfec0) return true;
+    if ((h0 & 0xff00) === 0xff00) return true;
   }
 
   return false;
@@ -107,20 +136,29 @@ async function fetchValidated(
   let currentUrl = initialUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const parsed = validateProxyUrl(currentUrl);
-    if (parsed.hostname.includes('google.')) {
+    if (isGoogleHost(parsed.hostname)) {
       parsed.searchParams.set('igu', '1');
     }
     const targetHref = parsed.toString();
-    const resp = await fetch(targetHref, { headers, redirect: 'manual' });
+    const resp = await fetch(targetHref, {
+      headers,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+    });
     if (resp.status >= 300 && resp.status < 400) {
       const location = resp.headers.get('location');
       if (!location) {
         return { resp, finalUrl: targetHref };
       }
+      void resp.body?.cancel();
       if (hop === maxRedirects) {
         throw new Error('Too many redirects');
       }
-      currentUrl = new URL(location, targetHref).toString();
+      try {
+        currentUrl = new URL(location, targetHref).toString();
+      } catch {
+        throw new ProxyValidationError('Invalid redirect location', 502);
+      }
       continue;
     }
     return { resp, finalUrl: targetHref };
@@ -207,10 +245,19 @@ function flowOsBrowserProxyPlugin(): Plugin {
         }
 
         // 2. Universal Unblock Proxy: /api/proxy?url=...
-        if (req.url.startsWith('/api/proxy')) {
+        const reqUrlObj = new URL(req.url, `http://${req.headers.host || 'localhost:3000'}`);
+        if (reqUrlObj.pathname === '/api/proxy') {
+          if (req.method === 'OPTIONS') {
+            res.writeHead(204, {
+              'Access-Control-Allow-Origin': '*',
+              'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+              'Access-Control-Allow-Headers': '*',
+            });
+            res.end();
+            return;
+          }
           try {
-            const urlObj = new URL(req.url, 'http://localhost:3000');
-            let targetUrl = urlObj.searchParams.get('url');
+            const targetUrl = reqUrlObj.searchParams.get('url');
             if (!targetUrl) {
               res.writeHead(400, { 'Content-Type': 'text/plain' });
               res.end('Missing url parameter');
@@ -225,7 +272,7 @@ function flowOsBrowserProxyPlugin(): Plugin {
             });
 
             const rawContentType = proxyResp.headers.get('content-type') || 'text/html';
-            const contentType = rawContentType.split(';')[0]?.trim() || 'text/html';
+            const contentTypeLower = rawContentType.toLowerCase();
 
             const headers: Record<string, string> = {
               'Content-Type': rawContentType,
@@ -234,10 +281,26 @@ function flowOsBrowserProxyPlugin(): Plugin {
               'Access-Control-Allow-Headers': '*',
             };
 
-            if (contentType === 'text/html' || rawContentType.includes('text/html')) {
+            if (proxyResp.status === 204 || proxyResp.status === 205 || proxyResp.status === 304) {
+              res.writeHead(proxyResp.status, headers);
+              res.end();
+              return;
+            }
+
+            if (
+              contentTypeLower.includes('text/html') ||
+              contentTypeLower.includes('application/xhtml+xml') ||
+              contentTypeLower.includes('image/svg+xml')
+            ) {
+              headers['Content-Security-Policy'] =
+                'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox';
+            }
+
+            if (contentTypeLower.includes('text/html')) {
               let html = await proxyResp.text();
               const baseHref = proxyResp.url || finalUrl;
               const baseTag = `<base href="${escapeHtml(baseHref)}">`;
+              const proxyOrigin = reqUrlObj.origin;
 
               // Client-side interceptor: ensures link clicks and form submissions route back through /api/proxy
               const interceptorScript = `
@@ -247,24 +310,26 @@ function flowOsBrowserProxyPlugin(): Plugin {
   window.__flowos_proxy_active = true;
 
   var currentBase = ${safeJsString(baseHref)};
+  var proxyOrigin = ${safeJsString(proxyOrigin)};
 
   function toProxy(raw) {
     try {
       if (!raw) return raw;
       var str = String(raw).trim();
-      if (str.startsWith('javascript:') || str.startsWith('data:') || str.startsWith('blob:') || str.startsWith('#')) {
+      var lower = str.toLowerCase();
+      if (lower.startsWith('javascript:') || lower.startsWith('data:') || lower.startsWith('blob:') || lower.startsWith('mailto:') || lower.startsWith('tel:') || str.startsWith('#')) {
         return raw;
       }
       var targetObj = new URL(str, currentBase);
-      if (targetObj.origin === window.location.origin && targetObj.pathname.startsWith('/api/proxy')) {
+      if (targetObj.origin === proxyOrigin && targetObj.pathname.startsWith('/api/proxy')) {
         return targetObj.href;
       }
       // Rewriting YouTube video links
-      if (targetObj.hostname.includes('youtube.com') && targetObj.searchParams.has('v')) {
-        var v = targetObj.searchParams.get('v');
-        return 'https://www.youtube.com/embed/' + v + '?autoplay=1&enablejsapi=1&rel=0';
+      if (/(^|\\.)youtube\\.com$/i.test(targetObj.hostname) && targetObj.searchParams.has('v')) {
+        var v = targetObj.searchParams.get('v') || '';
+        return 'https://www.youtube.com/embed/' + encodeURIComponent(v) + '?autoplay=1&enablejsapi=1&rel=0';
       }
-      return '/api/proxy?url=' + encodeURIComponent(targetObj.href);
+      return proxyOrigin + '/api/proxy?url=' + encodeURIComponent(targetObj.href);
     } catch (e) {
       return raw;
     }
@@ -275,7 +340,7 @@ function flowOsBrowserProxyPlugin(): Plugin {
     var a = e.target && e.target.closest ? e.target.closest('a') : null;
     if (!a) return;
     var href = a.getAttribute('href');
-    if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+    if (!href || href.startsWith('#') || href.trim().toLowerCase().startsWith('javascript:')) return;
 
     var proxied = toProxy(href);
     if (proxied && proxied !== href) {
@@ -304,44 +369,41 @@ function flowOsBrowserProxyPlugin(): Plugin {
       e.preventDefault();
       e.stopImmediatePropagation();
 
-      var formData = new FormData(form);
-      var params = new URLSearchParams();
-      formData.forEach(function(val, key) {
-        params.append(key, String(val));
-      });
-
-      var actionObj = new URL(rawAction || currentBase, currentBase);
-      actionObj.search = params.toString();
-      var finalUrl = actionObj.href;
-
-      if (actionObj.hostname.includes('google.') && (actionObj.pathname === '/search' || actionObj.pathname.startsWith('/search') || rawAction.includes('search'))) {
-        actionObj.searchParams.set('igu', '1');
-        finalUrl = actionObj.href;
-      }
-
       try {
-        window.parent.postMessage({ type: 'flowos:browser:navigate', url: finalUrl }, '*');
-      } catch (err) {}
+        var formData = new FormData(form);
+        var params = new URLSearchParams();
+        formData.forEach(function(val, key) {
+          params.append(key, String(val));
+        });
 
-      window.location.href = toProxy(finalUrl);
+        var actionObj = new URL(rawAction || currentBase, currentBase);
+        actionObj.search = params.toString();
+        var finalUrl = actionObj.href;
+
+        if (/(^|\\.)google\\.[a-z.]+$/i.test(actionObj.hostname) && (actionObj.pathname === '/search' || actionObj.pathname.startsWith('/search') || rawAction.includes('search'))) {
+          actionObj.searchParams.set('igu', '1');
+          finalUrl = actionObj.href;
+        }
+
+        window.parent.postMessage({ type: 'flowos:browser:navigate', url: finalUrl }, '*');
+        window.location.href = toProxy(finalUrl);
+      } catch (err) {}
     } else {
-      form.action = toProxy(rawAction);
+      form.action = toProxy(rawAction || currentBase);
     }
   }, true);
 })();
 </script>`;
 
-              if (html.includes('<head>')) {
-                html = html.replace('<head>', `<head>${baseTag}${interceptorScript}`);
-              } else if (html.includes('<head ')) {
-                html = html.replace(/<head[^>]*>/, `$&${baseTag}${interceptorScript}`);
+              const headRegex = /<head(?:\s[^>]*)?>/i;
+              if (headRegex.test(html)) {
+                html = html.replace(headRegex, (match) => `${match}${baseTag}${interceptorScript}`);
               } else {
                 html = `${baseTag}${interceptorScript}${html}`;
               }
 
-              // Strip frame busters
-              html = html.replace(/top\.location\s*=\s*(self\.location|location)/gi, '/* blocked */');
-              html = html.replace(/window\.top\.location\s*=/gi, '/* blocked */');
+              // Strip frame busters without corrupting substrings like stop.location or .href
+              html = html.replace(/\b(?:window\.)?top\.location(?:\.href)?\s*=\s*(?:self\.location|location)(?:\.href)?/gi, 'void 0');
 
               res.writeHead(proxyResp.status, headers);
               res.end(html);

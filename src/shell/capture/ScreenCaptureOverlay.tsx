@@ -88,6 +88,7 @@ export const ScreenCaptureOverlay: React.FC = () => {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
     isDraggingRef.current = true;
     const pos = { x: e.clientX, y: e.clientY };
     setStartPos(pos);

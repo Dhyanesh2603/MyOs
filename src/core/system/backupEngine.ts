@@ -58,7 +58,7 @@ export async function exportSystemImage(): Promise<void> {
     a.href = url;
     a.download = `onyx-system-image-${new Date().toISOString().slice(0, 10)}.onyx`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     soundEngine.playChime();
     useNotificationStore.getState().notify({
@@ -81,7 +81,14 @@ export async function restoreSystemImage(file: File): Promise<boolean> {
     const text = await file.text();
     const image = JSON.parse(text) as FlowOSSystemImage;
 
-    if (!image.version || !image.vfsFiles) {
+    if (
+      !image ||
+      typeof image !== 'object' ||
+      !image.version ||
+      !image.vfsFiles ||
+      typeof image.vfsFiles !== 'object' ||
+      Array.isArray(image.vfsFiles)
+    ) {
       throw new Error('Invalid .onyx system image format.');
     }
 
@@ -89,7 +96,14 @@ export async function restoreSystemImage(file: File): Promise<boolean> {
 
     // Restore VFS files
     for (const [path, content] of Object.entries(image.vfsFiles)) {
-      await vfsStore.writeFile(path, content);
+      if (typeof content === 'string') {
+        await vfsStore.writeFile(path, content);
+      }
+    }
+
+    // Restore dock pins
+    if (Array.isArray(image.dockPinned) && image.dockPinned.every((id) => typeof id === 'string')) {
+      localStorage.setItem('onyx_dock_pinned_v1', JSON.stringify(image.dockPinned));
     }
 
     // Restore wallpaper

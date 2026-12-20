@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useWindowStore } from '@core/window/windowStore';
 import { IosAppIcon } from '@shell/icons/IosAppIcon';
@@ -9,10 +9,16 @@ export const TaskSwitcher: React.FC = () => {
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   // Filter windows in focusStack order (reversed so most recent is first)
-  const windowOrder = [...focusStack].reverse();
+  const windowOrder = useMemo(() => [...focusStack].reverse(), [focusStack]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        setIsOpen(false);
+        return;
+      }
+
       // Trigger with Alt+Tab or Ctrl+Tab
       if ((e.altKey || e.ctrlKey) && e.key === 'Tab') {
         e.preventDefault();
@@ -42,12 +48,18 @@ export const TaskSwitcher: React.FC = () => {
       }
     };
 
+    const handleBlur = () => {
+      if (isOpen) setIsOpen(false);
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
     };
   }, [isOpen, windowOrder, selectedIndex, focusWindow]);
 

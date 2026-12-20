@@ -6,7 +6,15 @@ import { vfsDB } from './db';
  * Strips redundant slashes and trailing slashes (except root).
  */
 export function normalizePath(path: string): string {
-  const parts = path.split('/').filter(Boolean);
+  const parts: string[] = [];
+  for (const segment of path.split('/')) {
+    if (!segment || segment === '.') continue;
+    if (segment === '..') {
+      parts.pop();
+    } else {
+      parts.push(segment);
+    }
+  }
   return '/' + parts.join('/');
 }
 
@@ -143,11 +151,17 @@ class VFSService {
   public async writeFile(path: string, content: string): Promise<VFSNode> {
     await this.init();
     const normalized = normalizePath(path);
+    if (normalized === '/') {
+      throw new Error('[VFS] Cannot overwrite root directory.');
+    }
     const parentPath = getParentPath(normalized);
     const name = getBaseName(normalized);
     const now = Date.now();
 
     const existing = await vfsDB.get(normalized);
+    if (existing && existing.type === 'directory') {
+      throw new Error(`[VFS] Cannot overwrite directory with file: ${normalized}`);
+    }
 
     const node: VFSNode = {
       path: normalized,

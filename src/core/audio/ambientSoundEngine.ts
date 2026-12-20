@@ -73,11 +73,12 @@ class AmbientSoundEngine {
     }
     this.applyEffectiveGain();
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      this.ctx.resume().catch(() => {});
     }
   }
 
   public setVolume(vol: number) {
+    if (!Number.isFinite(vol)) return;
     this.volume = Math.max(0, Math.min(1, vol));
     this.applyEffectiveGain();
     this.notifyVolume();
@@ -245,7 +246,8 @@ class AmbientSoundEngine {
     const modGain = this.ctx.createGain();
     modGain.gain.setValueAtTime(0.3, this.ctx.currentTime);
 
-    lfo.connect(modGain.gain);
+    lfo.connect(lfoGain);
+    lfoGain.connect(modGain.gain);
     carrier.connect(modGain);
     modGain.connect(this.masterGain);
 

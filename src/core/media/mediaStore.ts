@@ -16,7 +16,16 @@ export const DEFAULT_TRACKS: Track[] = [];
 const loadPersistedTracks = (): Track[] => {
   try {
     const raw = localStorage.getItem('flowos_media_tracks_v3');
-    return raw ? JSON.parse(raw) : [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (t): t is Track =>
+        !!t &&
+        typeof t === 'object' &&
+        typeof t.id === 'string' &&
+        !(typeof t.audioUrl === 'string' && t.audioUrl.startsWith('blob:'))
+    );
   } catch {
     return [];
   }
@@ -24,7 +33,8 @@ const loadPersistedTracks = (): Track[] => {
 
 const savePersistedTracks = (tracks: Track[]) => {
   try {
-    localStorage.setItem('flowos_media_tracks_v3', JSON.stringify(tracks));
+    const persistable = tracks.filter((t) => !(t.audioUrl && t.audioUrl.startsWith('blob:')));
+    localStorage.setItem('flowos_media_tracks_v3', JSON.stringify(persistable));
   } catch {}
 };
 
@@ -160,24 +170,35 @@ export const useMediaStore = create<MediaStoreState>((set, get) => ({
     const currentTrack = tracks[currentTrackIndex] ?? tracks[0];
     if (!currentTrack) return;
 
-    if (currentTrack.durationSec > 0 && playbackProgressSec >= currentTrack.durationSec) {
+    if (!currentTrack.audioUrl && currentTrack.durationSec > 0 && playbackProgressSec >= currentTrack.durationSec) {
       get().nextTrack();
-    } else {
+    } else if (!currentTrack.audioUrl) {
       set({ playbackProgressSec: playbackProgressSec + 1 });
     }
   },
 
   addTrack: (track: Track) => {
-    const { tracks } = get();
+    const { tracks, isPlaying, volume } = get();
     const updated = [track, ...tracks];
     savePersistedTracks(updated);
-    set({ tracks: updated, currentTrackIndex: 0 });
-    get().play();
+    set({ tracks: updated, currentTrackIndex: 0, playbackProgressSec: 0 });
+    if (isPlaying) {
+      audioEngine.stop();
+      startCurrentTrack(track, volume, () => {
+        get().nextTrack();
+      });
+    } else {
+      get().play();
+    }
   },
 
   removeTrack: (id: string) => {
     const { tracks, currentTrackIndex, isPlaying } = get();
     if (tracks.length === 0) return;
+    const removed = tracks.find((t) => t.id === id);
+    if (removed?.audioUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(removed.audioUrl);
+    }
     const filtered = tracks.filter((t) => t.id !== id);
     savePersistedTracks(filtered);
 

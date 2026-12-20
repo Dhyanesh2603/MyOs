@@ -17,17 +17,40 @@ export interface DockState {
   setIsDockRevealed: (revealed: boolean) => void;
 }
 
+const DOCK_PINNED_KEY = 'onyx_dock_pinned_v1';
+
+const DEFAULT_PINNED_APPS = [
+  'personal-os',
+  'browser',
+  'file-explorer',
+  'code-editor',
+  'notes',
+  'terminal',
+  'music',
+  'system-settings',
+];
+
+function loadPinnedApps(): string[] {
+  try {
+    const raw = localStorage.getItem(DOCK_PINNED_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.every((id) => typeof id === 'string')) {
+        return parsed;
+      }
+    }
+  } catch {}
+  return DEFAULT_PINNED_APPS;
+}
+
+function savePinnedApps(ids: string[]) {
+  try {
+    localStorage.setItem(DOCK_PINNED_KEY, JSON.stringify(ids));
+  } catch {}
+}
+
 export const useDockStore = create<DockState>((set) => ({
-  pinnedAppIds: [
-    'personal-os',
-    'browser',
-    'file-explorer',
-    'code-editor',
-    'notes',
-    'terminal',
-    'music',
-    'system-settings',
-  ],
+  pinnedAppIds: loadPinnedApps(),
   dockSize: 'regular',
   autoHideMode: 'always',
   isDockRevealed: false,
@@ -35,14 +58,18 @@ export const useDockStore = create<DockState>((set) => ({
   pinApp: (appId) => {
     set((state) => {
       if (state.pinnedAppIds.includes(appId)) return state;
-      return { pinnedAppIds: [...state.pinnedAppIds, appId] };
+      const next = [...state.pinnedAppIds, appId];
+      savePinnedApps(next);
+      return { pinnedAppIds: next };
     });
   },
 
   unpinApp: (appId) => {
-    set((state) => ({
-      pinnedAppIds: state.pinnedAppIds.filter((id) => id !== appId),
-    }));
+    set((state) => {
+      const next = state.pinnedAppIds.filter((id) => id !== appId);
+      savePinnedApps(next);
+      return { pinnedAppIds: next };
+    });
   },
 
   setDockSize: (size) => set({ dockSize: size }),

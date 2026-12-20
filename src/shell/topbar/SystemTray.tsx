@@ -136,23 +136,43 @@ export const SystemTray: React.FC<SystemTrayProps> = ({ direction = 'down' }) =>
   useEffect(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const nav = navigator as any;
-    if (nav.getBattery) {
-      nav.getBattery().then((battery: { level: number; charging: boolean; addEventListener: (type: string, fn: () => void) => void }) => {
-        setBatteryLevel(Math.round(battery.level * 100));
-        setIsCharging(battery.charging);
-
-        battery.addEventListener('levelchange', () => {
-          setBatteryLevel(Math.round(battery.level * 100));
-        });
-        battery.addEventListener('chargingchange', () => {
-          setIsCharging(battery.charging);
-        });
-      }).catch(() => {
-        setBatteryLevel(100);
-      });
-    } else {
+    if (!nav.getBattery) {
       setBatteryLevel(100);
+      return;
     }
+    let cancelled = false;
+    let battery: {
+      level: number;
+      charging: boolean;
+      addEventListener: (type: string, fn: () => void) => void;
+      removeEventListener: (type: string, fn: () => void) => void;
+    } | null = null;
+    const onLevel = () => {
+      if (!cancelled && battery) setBatteryLevel(Math.round(battery.level * 100));
+    };
+    const onCharging = () => {
+      if (!cancelled && battery) setIsCharging(battery.charging);
+    };
+    nav
+      .getBattery()
+      .then((b: NonNullable<typeof battery>) => {
+        if (cancelled) return;
+        battery = b;
+        setBatteryLevel(Math.round(b.level * 100));
+        setIsCharging(b.charging);
+        b.addEventListener('levelchange', onLevel);
+        b.addEventListener('chargingchange', onCharging);
+      })
+      .catch(() => {
+        if (!cancelled) setBatteryLevel(100);
+      });
+    return () => {
+      cancelled = true;
+      if (battery) {
+        battery.removeEventListener('levelchange', onLevel);
+        battery.removeEventListener('chargingchange', onCharging);
+      }
+    };
   }, []);
 
   // Outside click for calendar popover

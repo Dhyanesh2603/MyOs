@@ -152,7 +152,9 @@ const CalculatorApp: React.FC<AppProps> = ({ windowId }) => {
         return;
       }
 
-      if (/[0-9.]/.test(e.key)) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (/^[0-9.]$/.test(e.key)) {
         e.preventDefault();
         handleDigit(e.key);
       } else if (e.key === '+') {

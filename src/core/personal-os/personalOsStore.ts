@@ -289,8 +289,11 @@ function loadPersistedState(): Partial<PersonalOsState> {
     localStorage.removeItem('flowos_personal_os_state_v2');
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('flowos_personal_os_state_v3');
     if (!raw) return {};
-    const migrated = raw.replaceAll('Flow OS', 'Onyx OS').replaceAll('FlowOS', 'Onyx OS');
-    return JSON.parse(migrated) as Partial<PersonalOsState>;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    return parsed as Partial<PersonalOsState>;
   } catch {
     return {};
   }
@@ -986,9 +989,10 @@ export const usePersonalOsStore = create<PersonalOsState>((set, get) => ({
         ctcRange: company.ctcRange || 'Competitive',
         location: company.location || 'Remote / Hybrid',
         jobUrl: company.jobUrl,
+        resumeVersionUsed: company.resumeVersionUsed,
         notes: company.notes,
         interviewRounds: [
-          { id: `rnd-${Date.now()}-1`, roundName: 'Resume Screening & Profile Review', passed: true },
+          { id: `rnd-${Date.now()}-1`, roundName: 'Resume Screening & Profile Review', passed: company.stage !== 'wishlist' },
           { id: `rnd-${Date.now()}-2`, roundName: 'Technical Architecture & Coding Round', passed: false },
         ],
       };
@@ -1283,14 +1287,15 @@ export const usePersonalOsStore = create<PersonalOsState>((set, get) => ({
 
   // Focus Mode
   startFocusMode: (taskTitle, targetMinutes = 25) => {
+    const safeMinutes = Number.isFinite(targetMinutes) ? Math.max(1, Math.min(240, Math.round(targetMinutes))) : 25;
     set({
       focusMode: {
         isActive: true,
         activeTaskId: `focus-${Date.now()}`,
         activeTaskTitle: taskTitle,
-        timerRemainingSeconds: targetMinutes * 60,
+        timerRemainingSeconds: safeMinutes * 60,
         isTimerRunning: true,
-        targetMinutes,
+        targetMinutes: safeMinutes,
       },
     });
   },
@@ -1314,10 +1319,12 @@ export const usePersonalOsStore = create<PersonalOsState>((set, get) => ({
   },
 
   tickFocusTimer: () => {
+    let completedMinutes = 0;
     set((state) => {
       if (!state.focusMode.isActive || !state.focusMode.isTimerRunning) return state;
       const nextSeconds = state.focusMode.timerRemainingSeconds - 1;
       if (nextSeconds <= 0) {
+        completedMinutes = Math.max(1, state.focusMode.targetMinutes);
         return {
           focusMode: {
             ...state.focusMode,
@@ -1333,6 +1340,9 @@ export const usePersonalOsStore = create<PersonalOsState>((set, get) => ({
         },
       };
     });
+    if (completedMinutes > 0) {
+      get().logDeepWorkMinutes(completedMinutes);
+    }
   },
 
   // Intelligence Recommendation Engine
@@ -1347,7 +1357,7 @@ export const usePersonalOsStore = create<PersonalOsState>((set, get) => ({
       const pct = Math.round((criticalSubject.attendance.attended / criticalSubject.attendance.total) * 100);
       return {
         title: `Attend ${criticalSubject.name}`,
-        context: `Current attendance is ${pct}% (Below mandatory 75% threshold). Next class is critical.`,
+        context: `Current attendance is ${pct}% (Below mandatory ${criticalSubject.attendance.minimumTarget}% threshold). Next class is critical.`,
         urgency: 'critical',
         actionLabel: 'Open Academics',
         targetTab: 'academics',

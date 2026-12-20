@@ -613,8 +613,8 @@ body[data-theme='light'],
   background-color: #0f172a !important;
 }
 
-/* Media Controller Play Icon SVG Fill */
-[data-theme='light'] [data-control-center-panel="true"] button.bg-white svg {
+/* Media Controller Play/Pause Icon SVG Fill (scoped so stroke Lucide icons stay crisp) */
+[data-theme='light'] [data-control-center-panel="true"] button.bg-white svg.fill-black {
   fill: #ffffff !important;
   color: #ffffff !important;
 }
@@ -643,7 +643,7 @@ body[data-theme='light'],
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.15) !important;
 }
 
-[data-theme='light'] [data-context-menu="true"] :is(span, p, button) {
+[data-theme='light'] [data-context-menu="true"] :is(span, p, button):not(.text-rose-400):not(.text-content-tertiary) {
   color: #0f172a !important;
 }
 

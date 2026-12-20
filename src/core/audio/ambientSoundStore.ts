@@ -40,7 +40,7 @@ export const useAmbientSoundStore = create<AmbientSoundState>((set, get) => {
 
     setVolume: (vol) => {
       ambientSoundEngine.setVolume(vol);
-      set({ volume: vol });
+      set({ volume: ambientSoundEngine.getVolume() });
     },
 
     toggleTrack: (track) => {

@@ -64,17 +64,21 @@ export const CodeEditorApp: React.FC<AppProps> = ({ windowId, processId }) => {
   const [showConsole, setShowConsole] = useState(false);
   const [executionResult, setExecutionResult] = useState<ExecutionResult | null>(null);
 
-  const { nodes, readFile, writeFile } = useVFSStore();
+  const { readFile, writeFile } = useVFSStore();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lineNumbersRef = useRef<HTMLDivElement>(null);
 
-  // Load file content from VFS
+  // Load file content from VFS only when switching filePath
   useEffect(() => {
-    if (nodes[filePath]) {
+    let cancelled = false;
+    const exists = !!useVFSStore.getState().nodes[filePath];
+    if (exists) {
       readFile(filePath)
         .then((text) => {
-          setContent(text);
-          setIsSaved(true);
+          if (!cancelled) {
+            setContent(text);
+            setIsSaved(true);
+          }
         })
         .catch(() => {});
     } else {
@@ -88,7 +92,10 @@ export const CodeEditorApp: React.FC<AppProps> = ({ windowId, processId }) => {
       setContent(defaultContent);
       setIsSaved(false);
     }
-  }, [filePath, nodes, readFile]);
+    return () => {
+      cancelled = true;
+    };
+  }, [filePath, readFile]);
 
   // Synchronize scroll between textarea and line numbers gutter
   const handleScroll = () => {
@@ -109,9 +116,13 @@ export const CodeEditorApp: React.FC<AppProps> = ({ windowId, processId }) => {
   };
 
   const handleSave = async () => {
-    await writeFile(filePath, content);
-    setIsSaved(true);
-    soundEngine.playSnap();
+    try {
+      await writeFile(filePath, content);
+      setIsSaved(true);
+      soundEngine.playSnap();
+    } catch {
+      soundEngine.playAlert();
+    }
   };
 
   const handleNewFile = () => {
@@ -129,6 +140,7 @@ export const CodeEditorApp: React.FC<AppProps> = ({ windowId, processId }) => {
   };
 
   const handleRunCode = async () => {
+    if (isRunning) return;
     setIsRunning(true);
     setShowConsole(true);
     soundEngine.playClick();

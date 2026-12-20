@@ -70,15 +70,72 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
 
   // Audio / MediaRecorder Refs
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const micAnalyserRef = useRef<AnalyserNode | null>(null);
+  const synthGainRef = useRef<GainNode | null>(null);
   const synthNodesRef = useRef<AudioNode[]>([]);
   const animFrameRef = useRef<number>(0);
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
+  const currentAudioUrlRef = useRef<string | null>(null);
   const durationTimerRef = useRef<number | null>(null);
   const playbackTimerRef = useRef<number | null>(null);
+  const savedAlertTimerRef = useRef<number | null>(null);
+  const recordDurationRef = useRef<number>(0);
+  const createdUrlsRef = useRef<string[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Sync mute state into active synth gain and audio element
+  useEffect(() => {
+    if (synthGainRef.current && audioCtxRef.current) {
+      synthGainRef.current.gain.setValueAtTime(isMuted ? 0 : 0.08, audioCtxRef.current.currentTime);
+    }
+    if (audioElementRef.current) {
+      audioElementRef.current.muted = isMuted;
+    }
+  }, [isMuted]);
+
+  // Clean up all audio, recorder, timers, and object URLs on unmount
+  useEffect(() => {
+    return () => {
+      cancelAnimationFrame(animFrameRef.current);
+      if (durationTimerRef.current !== null) clearInterval(durationTimerRef.current);
+      if (playbackTimerRef.current !== null) clearInterval(playbackTimerRef.current);
+      if (savedAlertTimerRef.current !== null) clearTimeout(savedAlertTimerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {}
+      }
+      if (micStreamRef.current) {
+        micStreamRef.current.getTracks().forEach((t) => t.stop());
+        micStreamRef.current = null;
+      }
+      if (audioElementRef.current) {
+        audioElementRef.current.pause();
+        audioElementRef.current.src = '';
+        audioElementRef.current = null;
+      }
+      synthNodesRef.current.forEach((n) => {
+        try {
+          if ('stop' in n && typeof (n as AudioScheduledSourceNode).stop === 'function') {
+            (n as AudioScheduledSourceNode).stop();
+          }
+          n.disconnect();
+        } catch {}
+      });
+      synthNodesRef.current = [];
+      synthGainRef.current = null;
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+      createdUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      createdUrlsRef.current = [];
+    };
+  }, []);
 
   // Initialize Web Audio Context for VU meter & waveform
   const initAudioEngine = useCallback(async () => {
@@ -208,6 +265,7 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
     osc2.start();
 
     synthNodesRef.current = [osc1, osc2, gain];
+    synthGainRef.current = gain;
   };
 
   const stopPresetSynth = () => {
@@ -220,6 +278,7 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
       } catch {}
     });
     synthNodesRef.current = [];
+    synthGainRef.current = null;
   };
 
   // Start Voice Recording
@@ -228,14 +287,22 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
     await initAudioEngine();
 
     audioChunksRef.current = [];
+    recordDurationRef.current = 0;
     setRecordDuration(0);
 
     try {
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (audioCtxRef.current && analyserRef.current) {
+        micStreamRef.current = stream;
+        if (audioCtxRef.current) {
+          // Use a dedicated mic analyser that is NOT connected to ctx.destination to avoid feedback
+          if (!micAnalyserRef.current) {
+            const micAnalyser = audioCtxRef.current.createAnalyser();
+            micAnalyser.fftSize = 128;
+            micAnalyserRef.current = micAnalyser;
+          }
           const source = audioCtxRef.current.createMediaStreamSource(stream);
-          source.connect(analyserRef.current);
+          source.connect(micAnalyserRef.current);
         }
 
         const recorder = new MediaRecorder(stream);
@@ -246,17 +313,25 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
         recorder.onstop = () => {
           const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
           const blobUrl = URL.createObjectURL(blob);
+          createdUrlsRef.current.push(blobUrl);
           const takeId = `Take_${Date.now()}`;
-          const newTake: VoiceTake = {
-            id: takeId,
-            name: `Voice Take ${takes.length - PRESET_TAPES.length + 1}`,
-            blobUrl,
-            durationSec: recordDuration,
-            timestamp: new Date().toLocaleTimeString(),
-          };
-          setTakes((prev) => [newTake, ...prev]);
+          const finalDuration = Math.max(1, recordDurationRef.current);
+          let createdTake: VoiceTake | null = null;
+          setTakes((prev) => {
+            const newTake: VoiceTake = {
+              id: takeId,
+              name: `Voice Take ${prev.length - PRESET_TAPES.length + 1}`,
+              blobUrl,
+              durationSec: finalDuration,
+              timestamp: new Date().toLocaleTimeString(),
+            };
+            createdTake = newTake;
+            return [newTake, ...prev];
+          });
           setSelectedTakeIndex(0);
-          saveTakeToVFS(newTake, blob);
+          if (createdTake) {
+            saveTakeToVFS(createdTake, blob);
+          }
         };
 
         mediaRecorderRef.current = recorder;
@@ -264,7 +339,8 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
         setIsRecording(true);
 
         durationTimerRef.current = window.setInterval(() => {
-          setRecordDuration((prev) => prev + 1);
+          recordDurationRef.current += 1;
+          setRecordDuration(recordDurationRef.current);
         }, 1000);
       } else {
         throw new Error('getUserMedia not supported');
@@ -273,7 +349,8 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
       // Synthetic recording mode if hardware mic unavailable
       setIsRecording(true);
       durationTimerRef.current = window.setInterval(() => {
-        setRecordDuration((prev) => prev + 1);
+        recordDurationRef.current += 1;
+        setRecordDuration(recordDurationRef.current);
       }, 1000);
     }
   };
@@ -281,7 +358,7 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
   // Stop Voice Recording
   const stopRecording = () => {
     soundEngine.playClick();
-    if (durationTimerRef.current) {
+    if (durationTimerRef.current !== null) {
       clearInterval(durationTimerRef.current);
       durationTimerRef.current = null;
     }
@@ -289,15 +366,19 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
       mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
+      micStreamRef.current = null;
     } else if (isRecording) {
-      const simulatedTake: VoiceTake = {
-        id: `Take_${Date.now()}`,
-        name: `Voice Take ${takes.length - PRESET_TAPES.length + 1}`,
-        blobUrl: '',
-        durationSec: Math.max(1, recordDuration),
-        timestamp: new Date().toLocaleTimeString(),
-      };
-      setTakes((prev) => [simulatedTake, ...prev]);
+      const finalDuration = Math.max(1, recordDurationRef.current);
+      setTakes((prev) => {
+        const simulatedTake: VoiceTake = {
+          id: `Take_${Date.now()}`,
+          name: `Voice Take ${prev.length - PRESET_TAPES.length + 1}`,
+          blobUrl: '',
+          durationSec: finalDuration,
+          timestamp: new Date().toLocaleTimeString(),
+        };
+        return [simulatedTake, ...prev];
+      });
       setSelectedTakeIndex(0);
     }
 
@@ -313,7 +394,8 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
         const filename = `${take.name.replace(/\s+/g, '_')}_${Date.now()}.webm`;
         await writeFile(`/home/user/Music/${filename}`, base64);
         setSavedAlert(filename);
-        setTimeout(() => setSavedAlert(null), 3500);
+        if (savedAlertTimerRef.current !== null) clearTimeout(savedAlertTimerRef.current);
+        savedAlertTimerRef.current = window.setTimeout(() => setSavedAlert(null), 3500);
       };
       reader.readAsDataURL(blob);
     } catch (e) {
@@ -331,7 +413,7 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
     if (isPlaying) {
       if (audioElementRef.current) audioElementRef.current.pause();
       stopPresetSynth();
-      if (playbackTimerRef.current) {
+      if (playbackTimerRef.current !== null) {
         clearInterval(playbackTimerRef.current);
         playbackTimerRef.current = null;
       }
@@ -341,37 +423,44 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
 
       if (activeTake.isPreset) {
         startPresetSynth(activeTake.name);
+        if (playbackTimerRef.current !== null) clearInterval(playbackTimerRef.current);
+        let elapsed = playbackTime;
+        playbackTimerRef.current = window.setInterval(() => {
+          elapsed += 1;
+          if (elapsed >= activeTake.durationSec) {
+            if (playbackTimerRef.current !== null) {
+              clearInterval(playbackTimerRef.current);
+              playbackTimerRef.current = null;
+            }
+            setIsPlaying(false);
+            stopPresetSynth();
+            setPlaybackTime(0);
+          } else {
+            setPlaybackTime(elapsed);
+          }
+        }, 1000 / playbackSpeed);
       } else if (activeTake.blobUrl) {
         if (!audioElementRef.current) {
-          audioElementRef.current = new Audio(activeTake.blobUrl);
-          audioElementRef.current.onended = () => {
+          const el = new Audio(activeTake.blobUrl);
+          el.onended = () => {
             setIsPlaying(false);
             setPlaybackTime(0);
           };
-          audioElementRef.current.ontimeupdate = () => {
-            if (audioElementRef.current) {
-              setPlaybackTime(Math.floor(audioElementRef.current.currentTime));
-            }
+          el.ontimeupdate = () => {
+            setPlaybackTime(Math.floor(el.currentTime));
           };
-        } else {
+          audioElementRef.current = el;
+          currentAudioUrlRef.current = activeTake.blobUrl;
+        } else if (currentAudioUrlRef.current !== activeTake.blobUrl) {
           audioElementRef.current.src = activeTake.blobUrl;
+          currentAudioUrlRef.current = activeTake.blobUrl;
         }
+        audioElementRef.current.muted = isMuted;
         audioElementRef.current.playbackRate = playbackSpeed;
-        audioElementRef.current.play();
-      }
-
-      // Track playback progression
-      if (playbackTimerRef.current) clearInterval(playbackTimerRef.current);
-      playbackTimerRef.current = window.setInterval(() => {
-        setPlaybackTime((prev) => {
-          if (prev >= activeTake.durationSec) {
-            setIsPlaying(false);
-            stopPresetSynth();
-            return 0;
-          }
-          return prev + 1;
+        audioElementRef.current.play().catch(() => {
+          setIsPlaying(false);
         });
-      }, 1000 / playbackSpeed);
+      }
     }
   };
 
@@ -610,6 +699,11 @@ export const FlowTapeApp: React.FC<AppProps> = () => {
                   setSelectedTakeIndex(idx);
                   setPlaybackTime(0);
                   if (isPlaying) {
+                    if (audioElementRef.current) audioElementRef.current.pause();
+                    if (playbackTimerRef.current !== null) {
+                      clearInterval(playbackTimerRef.current);
+                      playbackTimerRef.current = null;
+                    }
                     setIsPlaying(false);
                     stopPresetSynth();
                   }

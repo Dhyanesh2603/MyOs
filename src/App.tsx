@@ -61,6 +61,7 @@ export const App: React.FC = () => {
     }, 600);
 
     const handleShortcuts = (e: KeyboardEvent) => {
+      if (useSessionStore.getState().isLocked) return;
       const target = e.target as HTMLElement | null;
       const isTextInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
 

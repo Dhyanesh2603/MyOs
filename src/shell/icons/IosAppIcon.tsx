@@ -68,8 +68,8 @@ const IconWrapper: React.FC<IconWrapperProps> = ({
   if (iconPack === 'neon') {
     return (
       <div
-        style={style}
-        className={`relative select-none overflow-hidden ${shapeClass} bg-[#0b0717] border border-[${neonColor}]/40 shadow-[0_0_16px_rgba(6,182,212,0.25),0_2px_8px_rgba(0,0,0,0.8)] transition-all duration-300 ease-out transform ${className}`}
+        style={{ ...style, borderColor: `${neonColor}66` }}
+        className={`relative select-none overflow-hidden ${shapeClass} bg-[#0b0717] border shadow-[0_0_16px_rgba(6,182,212,0.25),0_2px_8px_rgba(0,0,0,0.8)] transition-all duration-300 ease-out transform ${className}`}
       >
         <div className="absolute inset-0 bg-gradient-to-b from-[#1c0f33] via-[#0d071a] to-[#06030c]" />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/[0.15] via-transparent to-transparent" />

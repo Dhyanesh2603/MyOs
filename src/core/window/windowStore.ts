@@ -38,6 +38,7 @@ export interface WindowStoreState {
   ) => WindowId;
   closeWindow: (id: WindowId) => void;
   focusWindow: (id: WindowId) => void;
+  clearFocus: () => void;
   minimizeWindow: (id: WindowId) => void;
   restoreWindow: (id: WindowId) => void;
   toggleMaximize: (
@@ -255,6 +256,23 @@ export const useWindowStore = create<WindowStoreState>((set, get) => ({
         windows: remainingWindows,
         focusStack: newFocusStack,
         activeWindowId: nextActiveId,
+        peekWindowId: state.peekWindowId === id ? null : state.peekWindowId,
+      };
+    });
+  },
+
+  clearFocus: () => {
+    set((state) => {
+      if (state.activeWindowId === null && Object.values(state.windows).every((w) => !w.isFocused)) {
+        return state;
+      }
+      const nextWindows: Record<WindowId, WindowState> = {};
+      for (const [winId, win] of Object.entries(state.windows)) {
+        nextWindows[winId] = win.isFocused ? { ...win, isFocused: false } : win;
+      }
+      return {
+        windows: nextWindows,
+        activeWindowId: null,
       };
     });
   },

@@ -11,8 +11,16 @@ export const SplitScreenDivider: React.FC = () => {
   const windows = useWindowStore((state) => state.windows);
 
   const isDraggingRef = useRef(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
   const [isHovered, setIsHovered] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   // Auto-dissolve split if either window was closed or minimized
   useEffect(() => {
@@ -30,6 +38,7 @@ export const SplitScreenDivider: React.FC = () => {
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
+    dragCleanupRef.current?.();
     isDraggingRef.current = true;
     setIsDragging(true);
     soundEngine.playClick();
@@ -40,16 +49,28 @@ export const SplitScreenDivider: React.FC = () => {
       updateRatio(ratio);
     };
 
-    const handlePointerUp = () => {
+    const cleanup = () => {
       isDraggingRef.current = false;
       setIsDragging(false);
-      soundEngine.playSnap();
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      dragCleanupRef.current = null;
     };
 
+    const handlePointerUp = () => {
+      cleanup();
+      soundEngine.playSnap();
+    };
+
+    const handlePointerCancel = () => {
+      cleanup();
+    };
+
+    dragCleanupRef.current = cleanup;
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
   }, [updateRatio]);
 
   const handleDoubleClick = () => {

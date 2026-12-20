@@ -38,6 +38,11 @@ function openDB(): Promise<IDBDatabase> {
       dbPromise = null;
       reject(request.error);
     };
+
+    request.onblocked = () => {
+      dbPromise = null;
+      reject(new Error('[VFS] IndexedDB open blocked by another tab or connection.'));
+    };
   });
 
   return dbPromise;
@@ -63,8 +68,10 @@ export const vfsDB = {
       const store = tx.objectStore(STORE_NAME);
       const req = store.put(node);
 
-      req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('[VFS] Write transaction aborted.'));
     });
   },
 
@@ -75,8 +82,10 @@ export const vfsDB = {
       const store = tx.objectStore(STORE_NAME);
       const req = store.delete(path);
 
-      req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('[VFS] Delete transaction aborted.'));
     });
   },
 

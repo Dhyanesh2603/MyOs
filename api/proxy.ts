@@ -2,6 +2,38 @@ export const config = {
   runtime: 'edge',
 };
 
+function parseIpv6Hextets(addr: string): number[] | null {
+  let clean = addr;
+  const v4Tail = clean.match(/^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4Tail) {
+    const [, prefix, aS, bS, cS, dS] = v4Tail;
+    const nums = [aS, bS, cS, dS].map(Number);
+    if (nums.some((n) => n > 255)) return null;
+    const [a, b, c, d] = nums as [number, number, number, number];
+    clean = `${prefix}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - (left.length + right.length);
+  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 0)) {
+    return null;
+  }
+  const parts = halves.length === 2 ? [...left, ...Array<string>(missing).fill('0'), ...right] : left;
+  if (parts.length !== 8) return null;
+  const hextets: number[] = [];
+  for (const p of parts) {
+    if (!/^[0-9a-f]{1,4}$/i.test(p)) return null;
+    hextets.push(parseInt(p, 16));
+  }
+  return hextets;
+}
+
+function isGoogleHost(hostname: string): boolean {
+  return /(^|\.)google\.[a-z.]+$/i.test(hostname);
+}
+
 function isPrivateOrLocalHost(host: string): boolean {
   const clean = host.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
   if (
@@ -9,10 +41,7 @@ function isPrivateOrLocalHost(host: string): boolean {
     clean.endsWith('.localhost') ||
     clean.endsWith('.local') ||
     clean.endsWith('.internal') ||
-    clean === '0.0.0.0' ||
-    clean === '::' ||
-    clean === '::1' ||
-    clean === '0:0:0:0:0:0:0:1'
+    clean === '0.0.0.0'
   ) {
     return true;
   }
@@ -31,28 +60,34 @@ function isPrivateOrLocalHost(host: string): boolean {
   }
 
   if (clean.includes(':')) {
-    const v4MappedDotted = clean.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-    if (v4MappedDotted && v4MappedDotted[1]) {
-      return isPrivateOrLocalHost(v4MappedDotted[1]);
+    const h = parseIpv6Hextets(clean);
+    if (!h) return true;
+    const [h0, h1, h2, h3, h4, h5, h6, h7] = h as [
+      number, number, number, number, number, number, number, number,
+    ];
+    // ::/96 (covers ::, ::1, and deprecated IPv4-compatible)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+    // ::ffff:0:0/96 (IPv4-mapped)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) {
+      const a = (h6 >> 8) & 0xff;
+      const b = h6 & 0xff;
+      const c = (h7 >> 8) & 0xff;
+      const d = h7 & 0xff;
+      return isPrivateOrLocalHost(`${a}.${b}.${c}.${d}`);
     }
-    const v4MappedHex = clean.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-    if (v4MappedHex && v4MappedHex[1] && v4MappedHex[2]) {
-      const hi = parseInt(v4MappedHex[1], 16);
-      const lo = parseInt(v4MappedHex[2], 16);
-      return isPrivateOrLocalHost(
-        `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
-      );
-    }
-    const firstHextet = clean.split(':')[0] || '';
-    if (
-      firstHextet.startsWith('fc') ||
-      firstHextet.startsWith('fd') ||
-      /^fe[89ab]/i.test(firstHextet) ||
-      firstHextet.startsWith('ff')
-    ) {
+    // ::ffff:0:0:0/96 (IPv4-translated)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return true;
+    // 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64)
+    if (h0 === 0x0064 && h1 === 0xff9b && ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 0x0001)) {
       return true;
     }
-    if (/^[0:]+1?$/.test(clean)) return true;
+    // 2002::/16 (6to4) and 2001::/32 (Teredo)
+    if (h0 === 0x2002 || (h0 === 0x2001 && h1 === 0)) return true;
+    // fc00::/7 (ULA), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
+    if ((h0 & 0xfe00) === 0xfc00) return true;
+    if ((h0 & 0xffc0) === 0xfe80) return true;
+    if ((h0 & 0xffc0) === 0xfec0) return true;
+    if ((h0 & 0xff00) === 0xff00) return true;
   }
 
   return false;
@@ -107,20 +142,29 @@ async function fetchValidated(
   let currentUrl = initialUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const parsed = validateProxyUrl(currentUrl);
-    if (parsed.hostname.includes('google.')) {
+    if (isGoogleHost(parsed.hostname)) {
       parsed.searchParams.set('igu', '1');
     }
     const targetHref = parsed.toString();
-    const resp = await fetch(targetHref, { headers, redirect: 'manual' });
+    const resp = await fetch(targetHref, {
+      headers,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+    });
     if (resp.status >= 300 && resp.status < 400) {
       const location = resp.headers.get('location');
       if (!location) {
         return { resp, finalUrl: targetHref };
       }
+      void resp.body?.cancel();
       if (hop === maxRedirects) {
         throw new Error('Too many redirects');
       }
-      currentUrl = new URL(location, targetHref).toString();
+      try {
+        currentUrl = new URL(location, targetHref).toString();
+      } catch {
+        throw new ProxyValidationError('Invalid redirect location', 502);
+      }
       continue;
     }
     return { resp, finalUrl: targetHref };
@@ -129,6 +173,17 @@ async function fetchValidated(
 }
 
 export default async function handler(req: Request) {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': '*',
+      },
+    });
+  }
+
   const url = new URL(req.url);
   const target = url.searchParams.get('url');
 
@@ -145,18 +200,35 @@ export default async function handler(req: Request) {
     });
 
     const contentType = resp.headers.get('content-type') || 'text/html';
+    const contentTypeLower = contentType.toLowerCase();
     const newHeaders = new Headers();
     newHeaders.set('Content-Type', contentType);
     newHeaders.set('Access-Control-Allow-Origin', '*');
     newHeaders.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     newHeaders.set('Access-Control-Allow-Headers', '*');
 
-    // Strip frame restrictions by omitting X-Frame-Options and Content-Security-Policy
+    // Handle null-body status codes cleanly (204, 205, 304)
+    if (resp.status === 204 || resp.status === 205 || resp.status === 304) {
+      return new Response(null, { status: resp.status, headers: newHeaders });
+    }
 
-    if (contentType.includes('text/html')) {
+    // Isolate proxied HTML/XHTML/SVG in an opaque sandbox so remote scripts cannot read Onyx OS storage
+    if (
+      contentTypeLower.includes('text/html') ||
+      contentTypeLower.includes('application/xhtml+xml') ||
+      contentTypeLower.includes('image/svg+xml')
+    ) {
+      newHeaders.set(
+        'Content-Security-Policy',
+        'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox'
+      );
+    }
+
+    if (contentTypeLower.includes('text/html')) {
       let html = await resp.text();
       const baseHref = resp.url || finalUrl;
       const baseTag = `<base href="${escapeHtml(baseHref)}">`;
+      const proxyOrigin = url.origin;
 
       // Interceptor script to route relative links and forms back through /api/proxy
       const interceptor = `
@@ -165,24 +237,26 @@ export default async function handler(req: Request) {
   if (window.__onyx_proxy_active) return;
   window.__onyx_proxy_active = true;
   var currentBase = ${safeJsString(baseHref)};
+  var proxyOrigin = ${safeJsString(proxyOrigin)};
   function toProxy(raw) {
     try {
       if (!raw) return raw;
       var str = String(raw).trim();
-      if (str.startsWith('javascript:') || str.startsWith('data:') || str.startsWith('blob:') || str.startsWith('#')) return raw;
+      var lower = str.toLowerCase();
+      if (lower.startsWith('javascript:') || lower.startsWith('data:') || lower.startsWith('blob:') || lower.startsWith('mailto:') || lower.startsWith('tel:') || str.startsWith('#')) return raw;
       var obj = new URL(str, currentBase);
-      if (obj.origin === window.location.origin && obj.pathname.startsWith('/api/proxy')) return obj.href;
-      if (obj.hostname.includes('youtube.com') && obj.searchParams.has('v')) {
-        return 'https://www.youtube.com/embed/' + obj.searchParams.get('v') + '?autoplay=1&enablejsapi=1&rel=0';
+      if (obj.origin === proxyOrigin && obj.pathname.startsWith('/api/proxy')) return obj.href;
+      if (/(^|\\.)youtube\\.com$/i.test(obj.hostname) && obj.searchParams.has('v')) {
+        return 'https://www.youtube.com/embed/' + encodeURIComponent(obj.searchParams.get('v') || '') + '?autoplay=1&enablejsapi=1&rel=0';
       }
-      return '/api/proxy?url=' + encodeURIComponent(obj.href);
+      return proxyOrigin + '/api/proxy?url=' + encodeURIComponent(obj.href);
     } catch (e) { return raw; }
   }
   document.addEventListener('click', function(e) {
     var a = e.target && e.target.closest ? e.target.closest('a') : null;
     if (!a) return;
     var href = a.getAttribute('href');
-    if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+    if (!href || href.startsWith('#') || href.trim().toLowerCase().startsWith('javascript:')) return;
     var proxied = toProxy(href);
     if (proxied && proxied !== href) {
       if (a.getAttribute('target') === '_blank') { a.href = proxied; return; }
@@ -206,39 +280,37 @@ export default async function handler(req: Request) {
     if (method === 'GET') {
       e.preventDefault();
       e.stopImmediatePropagation();
-      var formData = new FormData(form);
-      var params = new URLSearchParams();
-      formData.forEach(function(val, key) { params.append(key, String(val)); });
-      var actionObj = new URL(rawAction || currentBase, currentBase);
-      actionObj.search = params.toString();
-      var finalUrl = actionObj.href;
-      if (actionObj.hostname.includes('google.') && (actionObj.pathname === '/search' || actionObj.pathname.startsWith('/search') || rawAction.includes('search'))) {
-        actionObj.searchParams.set('igu', '1');
-        finalUrl = actionObj.href;
-      }
       try {
+        var formData = new FormData(form);
+        var params = new URLSearchParams();
+        formData.forEach(function(val, key) { params.append(key, String(val)); });
+        var actionObj = new URL(rawAction || currentBase, currentBase);
+        actionObj.search = params.toString();
+        var finalUrl = actionObj.href;
+        if (/(^|\\.)google\\.[a-z.]+$/i.test(actionObj.hostname) && (actionObj.pathname === '/search' || actionObj.pathname.startsWith('/search') || rawAction.includes('search'))) {
+          actionObj.searchParams.set('igu', '1');
+          finalUrl = actionObj.href;
+        }
         window.parent.postMessage({ type: 'onyx:browser:navigate', url: finalUrl }, '*');
         window.parent.postMessage({ type: 'flowos:browser:navigate', url: finalUrl }, '*');
+        window.location.href = toProxy(finalUrl);
       } catch (err) {}
-      window.location.href = toProxy(finalUrl);
     } else {
-      form.action = toProxy(rawAction);
+      form.action = toProxy(rawAction || currentBase);
     }
   }, true);
 })();
 </script>`;
 
-      if (html.includes('<head>')) {
-        html = html.replace('<head>', `<head>${baseTag}${interceptor}`);
-      } else if (html.includes('<head ')) {
-        html = html.replace(/<head[^>]*>/, `$&${baseTag}${interceptor}`);
+      const headRegex = /<head(?:\s[^>]*)?>/i;
+      if (headRegex.test(html)) {
+        html = html.replace(headRegex, (match) => `${match}${baseTag}${interceptor}`);
       } else {
         html = `${baseTag}${interceptor}${html}`;
       }
 
-      // Remove frame busting code
-      html = html.replace(/top\.location\s*=\s*(self\.location|location)/gi, '/* blocked */');
-      html = html.replace(/window\.top\.location\s*=/gi, '/* blocked */');
+      // Remove frame busting code without corrupting substrings like stop.location or .href
+      html = html.replace(/\b(?:window\.)?top\.location(?:\.href)?\s*=\s*(?:self\.location|location)(?:\.href)?/gi, 'void 0');
 
       return new Response(html, { status: resp.status, headers: newHeaders });
     }

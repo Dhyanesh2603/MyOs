@@ -19,6 +19,22 @@ export const WindowHeader: React.FC<WindowHeaderProps> = React.memo(({ windowSta
   const pendingPosRef = useRef<WindowPosition | null>(null);
   const activeSnapRef = useRef<SnapTarget>(null);
 
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        activeSnapRef.current = null;
+        useFancyZonesStore.getState().hideOverlay();
+        useWindowStore.getState().setDragging(windowState.id, false);
+        useWindowStore.getState().setSnapPreview(null);
+      }
+    };
+  }, [windowState.id]);
+
   // Global keyboard shortcuts for focused window (Aero Snap shortcuts)
   useEffect(() => {
     if (!windowState.isFocused) return;
@@ -98,6 +114,8 @@ export const WindowHeader: React.FC<WindowHeaderProps> = React.memo(({ windowSta
     const fancyStore = useFancyZonesStore.getState();
     if (e.shiftKey && !fancyStore.isOverlayVisible) {
       fancyStore.showOverlay(windowState.id);
+    } else if (!e.shiftKey && fancyStore.isOverlayVisible) {
+      fancyStore.hideOverlay();
     }
     if (useFancyZonesStore.getState().isOverlayVisible) {
       const hitEl = document
@@ -144,6 +162,16 @@ export const WindowHeader: React.FC<WindowHeaderProps> = React.memo(({ windowSta
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
+    }
+
+    if (e.type === 'pointercancel') {
+      useFancyZonesStore.getState().hideOverlay();
+      activeSnapRef.current = null;
+      pendingPosRef.current = null;
+      isDraggingRef.current = false;
+      useWindowStore.getState().setDragging(windowState.id, false);
+      useWindowStore.getState().setSnapPreview(null);
+      return;
     }
 
     const fancyState = useFancyZonesStore.getState();

@@ -156,9 +156,14 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
     }
   };
 
-  // Keyboard shortcut: Spacebar opens Quick Look
+  // Keyboard shortcut: Spacebar opens Quick Look, F2 opens Batch Renamer (focused window only)
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (useWindowStore.getState().activeWindowId !== windowId) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
       if (e.key === ' ' && selectedPath && nodes[selectedPath]?.type === 'file') {
         e.preventDefault();
         useQuickLookStore.getState().openQuickLook(selectedPath);
@@ -174,7 +179,7 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedPath, nodes, currentPath]);
+  }, [selectedPath, nodes, currentPath, windowId]);
 
   // Get nodes in current directory
   const currentNodes = Object.values(nodes).filter(
@@ -355,7 +360,7 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
               <div
                 key={f.id}
                 className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
-                  currentPath.startsWith(f.vfsPath)
+                  currentPath === f.vfsPath || currentPath.startsWith(f.vfsPath + '/')
                     ? 'bg-white/10 text-white font-medium shadow-sm border border-white/10'
                     : 'text-neutral-400 hover:bg-white/[0.05] hover:text-white border border-transparent'
                 }`}
@@ -371,7 +376,7 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
                   onClick={(e) => {
                     e.stopPropagation();
                     unmountFolder(f.vfsPath);
-                    if (currentPath.startsWith(f.vfsPath)) {
+                    if (currentPath === f.vfsPath || currentPath.startsWith(f.vfsPath + '/')) {
                       navigateTo('/home/user');
                     }
                   }}
@@ -553,7 +558,9 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
             e.stopPropagation();
             if (e.dataTransfer.files?.length) {
               for (const f of Array.from(e.dataTransfer.files)) {
-                await importHostFileToVFS(f, currentPath);
+                try {
+                  await importHostFileToVFS(f, currentPath);
+                } catch {}
               }
             }
           }}
@@ -840,6 +847,7 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
             const p = await mountDirectoryFromInput(e.target.files);
             if (p) navigateTo(p);
           }
+          e.target.value = '';
         }}
       />
       <input
@@ -852,6 +860,7 @@ const FileExplorerApp: React.FC<AppProps> = ({ windowId }) => {
             const p = await mountFilesFromInput(e.target.files);
             if (p) navigateTo(p);
           }
+          e.target.value = '';
         }}
       />
     </div>
