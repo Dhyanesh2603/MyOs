@@ -20,6 +20,40 @@ use crate::{
 
 const MAX_HISTORY: usize = 32;
 
+const BUILTIN_COMMANDS: &[&str] = &[
+    "beep", "calc", "cat", "cd", "clear", "color", "cp", "cpuinfo", "date", "demo", "diskcat",
+    "diskformat", "diskinfo", "diskls", "diskrm", "diskwrite", "dmesg", "echo", "elfinfo", "env",
+    "exec", "export", "help", "hexdump", "kill", "ktest", "ls", "lspci", "man", "meminfo", "mkdir",
+    "neofetch", "netinfo", "ping", "pipe", "ps", "pwd", "reboot", "renice", "rm", "sh", "shutdown",
+    "spawn", "stat", "syscall", "touch", "tree", "uname", "uptime", "write",
+];
+
+fn autocomplete(line: &mut String) {
+    // Only autocomplete the command token (first word with no whitespace yet).
+    if line.is_empty() || line.contains(' ') {
+        return;
+    }
+    let prefix = line.as_str();
+    let matches: Vec<&str> = BUILTIN_COMMANDS
+        .iter()
+        .copied()
+        .filter(|cmd| cmd.starts_with(prefix))
+        .collect();
+
+    if matches.len() == 1 {
+        let full = matches[0];
+        let suffix = &full[prefix.len()..];
+        line.push_str(suffix);
+        line.push(' ');
+        kprint!("{} ", suffix);
+    } else if matches.len() > 1 {
+        kprintln!();
+        kprint_colored!(COLOR_MUTED, "{}\n", matches.join("  "));
+        print_prompt();
+        kprint!("{}", line);
+    }
+}
+
 static ENV: Lazy<Mutex<BTreeMap<String, String>>> = Lazy::new(|| {
     let mut map = BTreeMap::new();
     map.insert(String::from("OS"), String::from("Onyx Kernel v1.0.0"));
@@ -950,7 +984,9 @@ fn cmd_reboot() {
 fn cmd_shutdown() {
     kprintln!("Shutting down (QEMU ACPI poweroff)...");
     unsafe {
-        Port::<u16>::new(0x604).write(0x2000);
+        Port::<u16>::new(0x604).write(0x2000);  // QEMU i440FX / PIIX4
+        Port::<u16>::new(0xB004).write(0x2000); // Bochs / older QEMU
+        Port::<u16>::new(0x4004).write(0x3400); // VirtualBox
     }
     kprintln!("Hardware poweroff unsupported; halting CPU.");
     hlt_loop();
@@ -989,6 +1025,20 @@ pub async fn run_shell() {
                 if line.pop().is_some() {
                     kprint!("\x08");
                 }
+            }
+            InputEvent::Tab => {
+                autocomplete(&mut line);
+            }
+            InputEvent::CtrlC => {
+                kprintln!("^C");
+                line.clear();
+                history_idx = None;
+                print_prompt();
+            }
+            InputEvent::CtrlL => {
+                framebuffer::clear();
+                print_prompt();
+                kprint!("{}", line);
             }
             InputEvent::Char(ch) => {
                 line.push(ch);

@@ -73,11 +73,11 @@ fn main() {
 
     println!("\nBoot with QEMU (WSL Ubuntu-22.04):");
     println!(
-        "  BIOS: wsl -d Ubuntu-22.04 -- qemu-system-x86_64 -drive format=raw,file={},index=0,media=disk -drive format=raw,file={},index=1,media=disk -display none -serial stdio -no-reboot -m 256M",
+        "  BIOS: wsl -d Ubuntu-22.04 -- qemu-system-x86_64 -drive format=raw,file={},index=0,media=disk -drive format=raw,file={},index=1,media=disk -netdev user,id=net0 -device e1000,netdev=net0 -display none -serial stdio -no-reboot -m 256M",
         bios_wsl, data_wsl
     );
     println!(
-        "  UEFI: wsl -d Ubuntu-22.04 -- qemu-system-x86_64 -bios /usr/share/ovmf/OVMF.fd -drive format=raw,file={},index=0,media=disk -drive format=raw,file={},index=1,media=disk -display none -serial stdio -no-reboot -m 256M",
+        "  UEFI: wsl -d Ubuntu-22.04 -- qemu-system-x86_64 -bios /usr/share/ovmf/OVMF.fd -drive format=raw,file={},index=0,media=disk -drive format=raw,file={},index=1,media=disk -netdev user,id=net0 -device e1000,netdev=net0 -display none -serial stdio -no-reboot -m 256M",
         uefi_wsl, data_wsl
     );
 
@@ -98,6 +98,7 @@ fn main() {
                 .arg(format!("format=raw,file={},index=0,media=disk", img.display()))
                 .arg("-drive")
                 .arg(format!("format=raw,file={},index=1,media=disk", data_img.display()))
+                .args(["-netdev", "user,id=net0", "-device", "e1000,netdev=net0"])
                 .arg("-serial")
                 .arg("stdio")
                 .arg("-no-reboot")
@@ -118,6 +119,7 @@ fn main() {
                 .arg(format!("format=raw,file={},index=0,media=disk", wsl_img))
                 .arg("-drive")
                 .arg(format!("format=raw,file={},index=1,media=disk", data_wsl))
+                .args(["-netdev", "user,id=net0", "-device", "e1000,netdev=net0"])
                 .arg("-serial")
                 .arg("stdio")
                 .arg("-no-reboot")

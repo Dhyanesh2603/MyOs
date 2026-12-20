@@ -13,6 +13,9 @@ pub enum InputEvent {
     Char(char),
     Enter,
     Backspace,
+    Tab,
+    CtrlC,
+    CtrlL,
     ArrowUp,
     ArrowDown,
 }
@@ -47,7 +50,10 @@ pub(crate) fn add_scancode(scancode: u8) {
                     DecodedKey::Unicode('\x08') => {
                         push_event(InputEvent::Backspace);
                     }
-                    DecodedKey::Unicode(ch) if ch.is_ascii_graphic() || ch == ' ' || ch == '\t' => {
+                    DecodedKey::Unicode('\t') => {
+                        push_event(InputEvent::Tab);
+                    }
+                    DecodedKey::Unicode(ch) if ch.is_ascii_graphic() || ch == ' ' => {
                         push_event(InputEvent::Char(ch));
                     }
                     DecodedKey::RawKey(KeyCode::ArrowUp) => {
@@ -63,7 +69,7 @@ pub(crate) fn add_scancode(scancode: u8) {
     }
 }
 
-/// Called by the COM1 serial IRQ36 handler. Decodes ASCII + ANSI Up/Down arrows.
+/// Called by the COM1 serial IRQ36 handler. Decodes ASCII, Tab, Ctrl+C/L, and ANSI Up/Down arrows.
 pub(crate) fn add_serial_byte(byte: u8) {
     let state = SERIAL_ESC_STATE.load(Ordering::Relaxed);
     match state {
@@ -89,9 +95,11 @@ pub(crate) fn add_serial_byte(byte: u8) {
 
     match byte {
         0x1B => SERIAL_ESC_STATE.store(1, Ordering::Relaxed),
+        0x03 => push_event(InputEvent::CtrlC),
+        0x0C => push_event(InputEvent::CtrlL),
         b'\r' | b'\n' => push_event(InputEvent::Enter),
         0x08 | 0x7F => push_event(InputEvent::Backspace),
-        b'\t' => push_event(InputEvent::Char('\t')),
+        b'\t' => push_event(InputEvent::Tab),
         0x20..=0x7E => push_event(InputEvent::Char(byte as char)),
         _ => {}
     }
