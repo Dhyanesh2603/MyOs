@@ -1,12 +1,23 @@
 use bootloader_api::info::{MemoryRegionKind, MemoryRegions};
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use spin::Mutex;
 use x86_64::registers::control::Cr3;
-use x86_64::structures::paging::{FrameAllocator, OffsetPageTable, PageTable, PhysFrame, Size4KiB};
+use x86_64::structures::paging::mapper::MapToError;
+use x86_64::structures::paging::{
+    FrameAllocator, Mapper, OffsetPageTable, Page, PageTable, PageTableFlags, PhysFrame, Size4KiB,
+};
 use x86_64::{PhysAddr, VirtAddr};
 
 static TOTAL_USABLE_BYTES: AtomicU64 = AtomicU64::new(0);
 static TOTAL_FRAMES: AtomicUsize = AtomicUsize::new(0);
 static ALLOCATED_FRAMES: AtomicUsize = AtomicUsize::new(0);
+
+pub struct MemoryManager {
+    pub mapper: OffsetPageTable<'static>,
+    pub frame_allocator: BootInfoFrameAllocator,
+}
+
+static MEMORY_MANAGER: Mutex<Option<MemoryManager>> = Mutex::new(None);
 
 #[derive(Clone, Copy, Debug)]
 pub struct MemoryStats {
@@ -21,6 +32,42 @@ pub fn stats() -> MemoryStats {
         total_frames: TOTAL_FRAMES.load(Ordering::Relaxed),
         allocated_frames: ALLOCATED_FRAMES.load(Ordering::Relaxed),
     }
+}
+
+pub fn store_manager(mapper: OffsetPageTable<'static>, frame_allocator: BootInfoFrameAllocator) {
+    *MEMORY_MANAGER.lock() = Some(MemoryManager {
+        mapper,
+        frame_allocator,
+    });
+}
+
+/// Maps `page_count` contiguous 4 KiB pages starting at `start_virt` as `PRESENT | WRITABLE | USER_ACCESSIBLE`.
+/// Intermediate page-table entries created along the way are also marked `USER_ACCESSIBLE` by `x86_64::Mapper::map_to`.
+pub fn map_user_pages(start_virt: u64, page_count: u64) -> Result<(), MapToError<Size4KiB>> {
+    let mut guard = MEMORY_MANAGER.lock();
+    let mgr = guard
+        .as_mut()
+        .expect("MemoryManager not initialized before map_user_pages");
+
+    let flags =
+        PageTableFlags::PRESENT | PageTableFlags::WRITABLE | PageTableFlags::USER_ACCESSIBLE;
+
+    for i in 0..page_count {
+        let addr = VirtAddr::new(start_virt + i * 4096);
+        let page: Page<Size4KiB> = Page::containing_address(addr);
+        let frame = mgr
+            .frame_allocator
+            .allocate_frame()
+            .ok_or(MapToError::FrameAllocationFailed)?;
+        unsafe {
+            mgr.mapper
+                .map_to(page, frame, flags, &mut mgr.frame_allocator)?
+                .flush();
+            // Zero newly mapped page before exposing it to Ring-3.
+            core::ptr::write_bytes(addr.as_mut_ptr::<u8>(), 0, 4096);
+        }
+    }
+    Ok(())
 }
 
 /// Initialize a new `OffsetPageTable` using the active level-4 page table in CR3.
