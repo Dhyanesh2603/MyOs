@@ -902,16 +902,19 @@ fn cmd_calc(rest: &str) {
         Err(_) => { kprintln!("invalid integer: {}", parts[2]); return; }
     };
     let res = match parts[1] {
-        "+" => Some(a + b),
-        "-" => Some(a - b),
-        "*" => Some(a * b),
-        "/" if b != 0 => Some(a / b),
-        "%" if b != 0 => Some(a % b),
-        _ => None,
+        "+" => a.checked_add(b),
+        "-" => a.checked_sub(b),
+        "*" => a.checked_mul(b),
+        "/" => a.checked_div(b),
+        "%" => a.checked_rem(b),
+        _ => {
+            kprintln!("invalid operator: {}", parts[1]);
+            return;
+        }
     };
     match res {
         Some(v) => kprintln!("{}", v),
-        None => kprintln!("invalid operator or division by zero"),
+        None => kprintln!("arithmetic overflow or division by zero"),
     }
 }
 

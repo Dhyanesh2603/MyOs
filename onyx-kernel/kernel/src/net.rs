@@ -1,5 +1,5 @@
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
-use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU64, Ordering};
 use spin::Mutex;
 
 use crate::{memory, pci};
@@ -62,9 +62,18 @@ struct TxRing([TxDesc; TX_DESC_COUNT]);
 #[repr(C, align(16))]
 struct TxBuffer([u8; 256]);
 
-static mut TX_RING: TxRing = TxRing([TxDesc::empty(); TX_DESC_COUNT]);
-static mut TX_BUF: TxBuffer = TxBuffer([0u8; 256]);
-static TX_TAIL: AtomicUsize = AtomicUsize::new(0);
+#[repr(C, align(4096))]
+struct TxDma {
+    ring: TxRing,
+    buf: TxBuffer,
+    tail: usize,
+}
+
+static TX_DMA: Mutex<TxDma> = Mutex::new(TxDma {
+    ring: TxRing([TxDesc::empty(); TX_DESC_COUNT]),
+    buf: TxBuffer([0u8; 256]),
+    tail: 0,
+});
 static TX_PACKETS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug)]
@@ -147,7 +156,8 @@ pub fn init() -> Option<NetInfo> {
         return None;
     }
 
-    let ring_virt = addr_of!(TX_RING) as u64;
+    let mut tx = TX_DMA.lock();
+    let ring_virt = addr_of!(tx.ring) as u64;
     let ring_phys = memory::translate_addr(ring_virt)?;
 
     let (mac, link_up) = unsafe {
@@ -170,7 +180,8 @@ pub fn init() -> Option<NetInfo> {
         (mac, (status & 0x02) != 0)
     };
 
-    TX_TAIL.store(0, Ordering::Relaxed);
+    tx.tail = 0;
+    drop(tx);
     TX_PACKETS.store(0, Ordering::Relaxed);
 
     let info = NetInfo {
@@ -197,8 +208,6 @@ pub fn info() -> Option<NetInfo> {
 /// Builds a 42-byte Ethernet + ARP Request frame and transmits it via real E1000 DMA TX descriptor.
 pub fn send_arp_request(target_ip: [u8; 4]) -> Result<u64, &'static str> {
     let net = info().ok_or("E1000 NIC not initialized")?;
-    let buf_virt = addr_of!(TX_BUF) as u64;
-    let buf_phys = memory::translate_addr(buf_virt).ok_or("TX buffer physical translation failed")?;
 
     let mut frame = [0u8; 42];
     // Ethernet Header (14 bytes)
@@ -216,14 +225,17 @@ pub fn send_arp_request(target_ip: [u8; 4]) -> Result<u64, &'static str> {
     frame[32..38].copy_from_slice(&[0u8; 6]); // THA
     frame[38..42].copy_from_slice(&target_ip); // TPA
 
-    let idx = TX_TAIL.load(Ordering::Relaxed) % TX_DESC_COUNT;
+    let mut tx = TX_DMA.lock();
+    let buf_virt = addr_of!(tx.buf) as u64;
+    let buf_phys = memory::translate_addr(buf_virt).ok_or("TX buffer physical translation failed")?;
+
+    let idx = tx.tail % TX_DESC_COUNT;
     let next_idx = (idx + 1) % TX_DESC_COUNT;
 
-    unsafe {
-        let buf_ptr = addr_of_mut!(TX_BUF.0) as *mut u8;
-        core::ptr::copy_nonoverlapping(frame.as_ptr(), buf_ptr, 42);
+    tx.buf.0[..42].copy_from_slice(&frame);
 
-        let desc_ptr = addr_of_mut!(TX_RING.0[idx]);
+    unsafe {
+        let desc_ptr = addr_of_mut!(tx.ring.0[idx]);
         (*desc_ptr).addr = buf_phys;
         (*desc_ptr).length = 42;
         (*desc_ptr).cso = 0;
@@ -233,7 +245,7 @@ pub fn send_arp_request(target_ip: [u8; 4]) -> Result<u64, &'static str> {
         (*desc_ptr).special = 0;
 
         core::sync::atomic::fence(Ordering::SeqCst);
-        TX_TAIL.store(next_idx, Ordering::Relaxed);
+        tx.tail = next_idx;
         mmio_write(REG_TDT, next_idx as u32);
 
         let mut completed = false;
@@ -247,6 +259,7 @@ pub fn send_arp_request(target_ip: [u8; 4]) -> Result<u64, &'static str> {
             return Err("E1000 TX descriptor timeout");
         }
     }
+    drop(tx);
 
     let count = TX_PACKETS.fetch_add(1, Ordering::Relaxed) + 1;
     Ok(count)
