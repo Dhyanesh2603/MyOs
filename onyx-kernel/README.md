@@ -1,61 +1,42 @@
-# Onyx Kernel
+# Onyx Kernel v1.0.0
 
-A bare-metal `#![no_std]`, `#![no_main]` x86_64 operating system written from scratch in Rust — featuring **Ring-3 (`CPL=3`) usermode**, an **ELF64 binary loader**, **hardware privilege fault isolation**, an **ATA PIO disk driver**, and a persistent **`OnyxFS` (`ONYXFS01`)** block filesystem — living alongside the Onyx OS web desktop in `d:\MyOs\onyx-kernel`.
+A complete bare-metal `#![no_std]`, `#![no_main]` x86_64 operating system written from scratch in Rust — featuring **Ring-3 (`CPL=3`) usermode**, an **ELF64 binary loader**, **hardware privilege fault isolation**, **unified VFS** (`/` RamFS, `/disk` persistent ATA `OnyxFS`, `/proc` live telemetry), an **Intel E1000 Gigabit Ethernet NIC driver** with real DMA ARP TX, **named IPC pipes**, **kernel ring-buffer logging (`dmesg`)**, a **10-syscall `int 0x80` ABI**, and a **piped/redirectable interactive shell**.
 
-**Status:** `v0.3.0` — Live-verified across **3 QEMU 6.2.0 boots** (BIOS + cold-reboot disk persistence + UEFI/OVMF), **`10/10` Ring-0 + Ring-3 `ktest` PASSED**, **16/16 automated checks PASSED**, zero panics.
+**Release:** `v1.0.0` (tag: `onyx-kernel-v1.0.0`) — **19/19 live QEMU 6.2.0 checks PASSED**, **`14/14` Ring-0 + Ring-3 + Hardware `ktest` PASSED**, cold-reboot persistence proven across **BIOS and UEFI/OVMF**, zero panics.
 
 ## Architecture
 
 ```text
-+--------------------------------------------------------------------+
-| Ring-3 Usermode (CPL=3) — PML4[64] @ 0x0000_2000_0000_0000         |
-| /bin/hello.elf (int 0x80 write/getpid/exit) | /bin/fault.elf (#GP) |
-+---------------------------------+----------------------------------+
-| Interactive Kernel Shell (Ring-0 async task; PS/2 + COM1 Serial)   |
-| 37 commands: ktest, exec, elfinfo, diskinfo/format/write/cat/ls/rm |
-+---------------------------------+----------------------------------+
-| ELF64 Loader (elf.rs)           | Syscall Layer (DPL3 int 0x80)    |
-| Ring-3 Fault Isolation (#GP/#PF)| Kernel Self-Tests (ktest 10/10)  |
-+---------------------------------+----------------------------------+
-| RamFS (in-memory VFS w/ Binary) | OnyxFS (ONYXFS01 persistent FS)  |
-| Process Table (PID 0-2+)        | Async Executor (enable_and_hlt)  |
-+--------------------------------------------------------------------+
-| Hardware Drivers                                                   |
-| ATA Primary Slave PIO (0x1F0/0x3F6) | CMOS RTC | PCI | PIT2 Spkr   |
-| Linear Framebuffer + Pinned Status Bar | COM1 UART (0x3F8, IRQ4)   |
-+--------------------------------------------------------------------+
-| Memory Management                                                  |
-| 2 MiB Kernel Heap (linked_list_allocator @ 0x4444_4444_0000)       |
-| 4-Level Paging (OffsetPageTable / CR3) + Dynamic User Page Mapper  |
-+--------------------------------------------------------------------+
-| CPU & Interrupts                                                   |
-| GDT + TSS (Ring-0/3 + IST0 + RSP0) | IDT + 8259 PIC (IRQ32/33/36)  |
-+--------------------------------------------------------------------+
-| bootloader_api 0.11 (UEFI & BIOS Bootable Disk Images)             |
-+--------------------------------------------------------------------+
++----------------------------------------------------------------------+
+| Ring-3 Usermode (CPL=3) — PML4[64] @ 0x0000_2000_0000_0000           |
+| /bin/hello.elf | /bin/fault.elf (#GP) | /bin/bench.elf | disktest.elf|
++---------------------------------+------------------------------------+
+| Interactive Shell v1.0.0 (Ring-0 async; PS/2 + COM1 Serial)          |
+| Pipes (grep/head/wc) | > / >> | ; | $VAR | sh /etc/init.sh | calc    |
++---------------------------------+------------------------------------+
+| Unified VFS (vfs.rs)            | Syscall Layer (10-call int 0x80)   |
+| / RamFS | /disk OnyxFS | /proc  | Named IPC Pipes (ipc.rs) | dmesg   |
++---------------------------------+------------------------------------+
+| Hardware Drivers                                                     |
+| Intel E1000 NIC (8086:100e MMIO, DMA TX ARP) | ATA PIO Primary Slave |
+| CMOS RTC (0x70/0x71) | PCI Scanner | PIT2 Speaker | COM1 UART (IRQ4) |
+| Linear Framebuffer + Pinned 24px Status Bar + Output Capture Engine  |
++----------------------------------------------------------------------+
+| Memory & CPU                                                         |
+| 2 MiB Kernel Heap (@ 0x4444_4444_0000) | 4-Level Paging + MMIO Map   |
+| GDT + TSS (Ring-0/3 + IST0 + RSP0) | IDT + Dual 8259 PIC (32/33/36)  |
++----------------------------------------------------------------------+
+| bootloader_api 0.11 (UEFI/OVMF & BIOS Bootable Disk Images)          |
++----------------------------------------------------------------------+
 ```
 
-## Directory Layout
+## Module Map (`d:\MyOs\onyx-kernel\kernel\src\`)
 
-- `kernel/` — Ring-0/Ring-3 `#![no_std]` Rust kernel (`x86_64-unknown-none`)
-  - `src/main.rs` — Entry point, `Mapping::Dynamic` bootloader config, boot sequence, panic handler
-  - `src/gdt.rs` — Ring-0 + Ring-3 GDT segments and TSS with 20 KiB `IST0` double-fault stack + 20 KiB `RSP0` syscall stack
-  - `src/interrupts.rs` — IDT exceptions, dual 8259 PIC (`IRQ32`/`33`/`36`), DPL3 `int 0x80` gate, and Ring-3 `#GP`/`#PF`/`#UD` fault isolation
-  - `src/memory.rs` — `OffsetPageTable` (CR3), `BootInfoFrameAllocator`, and dynamic `map_user_pages()` manager
-  - `src/allocator.rs` — 2 MiB kernel heap mapped at `0x4444_4444_0000`
-  - `src/usermode.rs` — `iretq` Ring-3 launcher (`USER_CODE_BASE`, `USER_SHARED_PAGE`, `USER_STACK_BASE`) + clean `InterruptStackFrame` return to Ring-0
-  - `src/syscall.rs` — `int 0x80` syscall dispatch (`SYS_EXIT`, `SYS_WRITE`, `SYS_GETPID`, `SYS_UPTIME`, `SYS_MEMINFO`, `SYS_TIME_EPOCH`) with user pointer validation
-  - `src/elf.rs` — ELF64 `ET_EXEC` / `EM_X86_64` parser, loader, and embedded builders for `/bin/hello.elf` and `/bin/fault.elf`
-  - `src/ata.rs` — Primary IDE ATA PIO driver targeting Primary Slave (`0x1F0..0x1F7`, `0x3F6`, LBA28 read/write/flush)
-  - `src/diskfs.rs` — Persistent `OnyxFS` (`ONYXFS01`) block filesystem (superblock LBA 0, 32-entry table LBA 1..4, fixed 8-sector / 4 KiB slots LBA 5+)
-  - `src/rtc.rs`, `src/pci.rs`, `src/speaker.rs`, `src/serial.rs`, `src/framebuffer.rs` — Hardware drivers and pinned-status-bar framebuffer console
-  - `src/fs.rs` — Hierarchical RamFS supporting both text files and `FsNode::Binary` ELF executables
-  - `src/process.rs` — Kernel process table (PID 0–2+ with IRQ-safe timer tick accounting)
-  - `src/ktest.rs` — 10-test Ring-0 + Ring-3 self-test suite
-  - `src/task/` — Cooperative async `Executor`, `Task`, and unified PS/2 + COM1 `InputStream`
-  - `src/shell.rs` — Interactive Ring-0 shell (37 built-in commands + arrow-key history)
-- `builder/` — Host Rust tool (`onyx-builder`) generating `onyx-uefi.img`, `onyx-bios.img`, and 16 MiB `onyx-data.img`
-- `.gitignore` — Excludes `kernel/target/`, `builder/target/`, and `dist/`
+- **Core & Interrupts**: `main.rs`, `gdt.rs`, `interrupts.rs`, `memory.rs` (`OffsetPageTable` + `map_user_pages` + `map_mmio_pages` + `translate_addr`), `allocator.rs` (2 MiB heap + `is_initialized()` guard), `dmesg.rs`
+- **Ring-3 & Syscalls**: `usermode.rs` (`iretq` transition & return), `syscall.rs` (10-syscall `int 0x80` ABI: `SYS_EXIT`..`SYS_SYSINFO`), `elf.rs` (`ET_EXEC`/`EM_X86_64` loader + 4 embedded ELF64 binaries)
+- **Storage & Unified VFS**: `ata.rs` (Primary Slave IDE PIO), `diskfs.rs` (`ONYXFS01` persistent filesystem), `fs.rs` (RamFS w/ `FsNode::Binary` + `/etc/init.sh`), `vfs.rs` (unified `/`, `/disk`, `/proc` dispatcher)
+- **Networking, IPC & Processes**: `net.rs` (Intel E1000 `8086:100e` MMIO + TX DMA ring + ARP request), `ipc.rs` (named message pipes), `process.rs` (`ppid`, `priority`, `renice`, IRQ-safe tick accounting)
+- **Drivers, Console & Shell**: `rtc.rs`, `pci.rs`, `speaker.rs`, `serial.rs`, `framebuffer.rs` (pinned status bar + capture buffer for pipes/redirection), `task/`, `ktest.rs` (14 tests), `shell.rs`
 
 ## Build & Run
 
@@ -64,47 +45,32 @@ cd d:\MyOs\onyx-kernel\builder
 cargo run --release
 ```
 
-Outputs:
-- `d:\MyOs\onyx-kernel\dist\onyx-uefi.img` (2.06 MiB)
-- `d:\MyOs\onyx-kernel\dist\onyx-bios.img` (2.47 MiB)
-- `d:\MyOs\onyx-kernel\dist\onyx-data.img` (16.00 MiB persistent ATA disk)
+Produces `dist/onyx-uefi.img` (2.06 MiB), `dist/onyx-bios.img` (2.47 MiB), and `dist/onyx-data.img` (16.00 MiB).
 
 Boot in QEMU (WSL `Ubuntu-22.04` with `qemu-system-x86` + `ovmf`):
 
 ```powershell
-# BIOS + persistent ATA disk
+# BIOS + persistent ATA disk + Intel E1000 NIC
 wsl -d Ubuntu-22.04 -- qemu-system-x86_64 `
   -drive format=raw,file=/mnt/d/MyOs/onyx-kernel/dist/onyx-bios.img,index=0,media=disk `
   -drive format=raw,file=/mnt/d/MyOs/onyx-kernel/dist/onyx-data.img,index=1,media=disk `
+  -netdev user,id=net0 -device e1000,netdev=net0 `
   -display none -serial stdio -no-reboot -m 256M
 
-# UEFI (OVMF) + persistent ATA disk
+# UEFI (OVMF) + persistent ATA disk + Intel E1000 NIC
 wsl -d Ubuntu-22.04 -- qemu-system-x86_64 `
   -bios /usr/share/ovmf/OVMF.fd `
   -drive format=raw,file=/mnt/d/MyOs/onyx-kernel/dist/onyx-uefi.img,index=0,media=disk `
   -drive format=raw,file=/mnt/d/MyOs/onyx-kernel/dist/onyx-data.img,index=1,media=disk `
+  -netdev user,id=net0 -device e1000,netdev=net0 `
   -display none -serial stdio -no-reboot -m 256M
 ```
 
-Or via `onyx-builder`:
+## Shell v1.0.0 Highlights
 
-```powershell
-cd d:\MyOs\onyx-kernel\builder
-cargo run --release -- --run --headless
-cargo run --release -- --run --headless --uefi
-```
-
-## New v0.3.0 Shell Commands
-
-| Command | Description |
-| --- | --- |
-| `elfinfo <path>` | Inspect ELF64 header, entry point, and `PT_LOAD` segments |
-| `exec <path>` | Load and run an ELF64 executable in Ring-3 (`CPL=3`) |
-| `diskinfo` | Show ATA Primary Slave model, capacity, and `OnyxFS` status |
-| `diskformat` | Format ATA Primary Slave with `ONYXFS01` (32 slots x 4 KiB) |
-| `diskls` | List persistent files on `OnyxFS` |
-| `diskwrite <f> <text>` | Write a persistent file to ATA disk |
-| `diskcat <file>` | Read a persistent file from ATA disk |
-| `diskrm <file>` | Delete a persistent file from `OnyxFS` |
-
-Plus all 29 v0.2.0 commands (`help`, `clear`, `uname`, `neofetch`, `uptime`, `date`, `meminfo`, `cpuinfo`, `lspci`, `syscall`, `ktest`, `beep`, `demo`, `ls`, `cd`, `pwd`, `cat`, `hexdump`, `mkdir`, `touch`, `write`, `rm`, `ps`, `spawn`, `kill`, `echo`, `color`, `reboot`, `shutdown`).
+- **Piping & Redirection**: `lspci | grep Intel`, `dmesg | head 5`, `cat /proc/meminfo | wc`, `uname > /disk/ver.txt`, `echo ok >> /disk/ver.txt`
+- **Chaining, Scripting & Env**: `cd /disk ; ls`, `export FOO=bar ; echo $FOO`, `sh /etc/init.sh`
+- **Networking**: `netinfo`, `ping 10.0.2.2`
+- **Ring-3 ELF64**: `elfinfo /bin/hello.elf`, `exec /bin/hello.elf`, `exec /bin/fault.elf`, `exec /bin/bench.elf`, `exec /bin/disktest.elf`
+- **Unified VFS & Disk**: `ls /`, `tree /`, `cat /proc/version`, `stat /disk/ring3.txt`, `cp`, `hexdump`, `diskinfo`, `diskformat`, `diskls`, `diskwrite`, `diskcat`, `diskrm`
+- **IPC, Procs & Self-Tests**: `pipe create|send|recv|ls`, `ps`, `spawn`, `renice <pid> <0|1|2>`, `kill`, `ktest` (14/14), `dmesg`, `calc`, `man`, `beep`, `demo`, `color`, `reboot`, `shutdown`
