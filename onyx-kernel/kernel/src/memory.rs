@@ -5,6 +5,7 @@ use x86_64::registers::control::Cr3;
 use x86_64::structures::paging::mapper::MapToError;
 use x86_64::structures::paging::{
     FrameAllocator, Mapper, OffsetPageTable, Page, PageTable, PageTableFlags, PhysFrame, Size4KiB,
+    Translate,
 };
 use x86_64::{PhysAddr, VirtAddr};
 
@@ -42,7 +43,6 @@ pub fn store_manager(mapper: OffsetPageTable<'static>, frame_allocator: BootInfo
 }
 
 /// Maps `page_count` contiguous 4 KiB pages starting at `start_virt` as `PRESENT | WRITABLE | USER_ACCESSIBLE`.
-/// Intermediate page-table entries created along the way are also marked `USER_ACCESSIBLE` by `x86_64::Mapper::map_to`.
 pub fn map_user_pages(start_virt: u64, page_count: u64) -> Result<(), MapToError<Size4KiB>> {
     let mut guard = MEMORY_MANAGER.lock();
     let mgr = guard
@@ -63,11 +63,46 @@ pub fn map_user_pages(start_virt: u64, page_count: u64) -> Result<(), MapToError
             mgr.mapper
                 .map_to(page, frame, flags, &mut mgr.frame_allocator)?
                 .flush();
-            // Zero newly mapped page before exposing it to Ring-3.
             core::ptr::write_bytes(addr.as_mut_ptr::<u8>(), 0, 4096);
         }
     }
     Ok(())
+}
+
+/// Maps `page_count` contiguous 4 KiB physical MMIO frames to `virt_start` with `PRESENT | WRITABLE | NO_CACHE`.
+pub fn map_mmio_pages(
+    phys_start: u64,
+    virt_start: u64,
+    page_count: u64,
+) -> Result<(), MapToError<Size4KiB>> {
+    let mut guard = MEMORY_MANAGER.lock();
+    let mgr = guard
+        .as_mut()
+        .expect("MemoryManager not initialized before map_mmio_pages");
+
+    let flags = PageTableFlags::PRESENT | PageTableFlags::WRITABLE | PageTableFlags::NO_CACHE;
+
+    for i in 0..page_count {
+        let phys = PhysAddr::new((phys_start & !0xFFF) + i * 4096);
+        let virt = VirtAddr::new((virt_start & !0xFFF) + i * 4096);
+        let frame = PhysFrame::containing_address(phys);
+        let page = Page::containing_address(virt);
+        unsafe {
+            mgr.mapper
+                .map_to(page, frame, flags, &mut mgr.frame_allocator)?
+                .flush();
+        }
+    }
+    Ok(())
+}
+
+/// Translates a virtual address to its backing physical address via the active CR3 page table.
+pub fn translate_addr(virt: u64) -> Option<u64> {
+    let guard = MEMORY_MANAGER.lock();
+    let mgr = guard.as_ref()?;
+    mgr.mapper
+        .translate_addr(VirtAddr::new(virt))
+        .map(|p| p.as_u64())
 }
 
 /// Initialize a new `OffsetPageTable` using the active level-4 page table in CR3.

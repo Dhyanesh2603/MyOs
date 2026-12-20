@@ -53,7 +53,7 @@ impl PciDevice {
     }
 }
 
-fn config_read_u32(bus: u8, device: u8, function: u8, offset: u8) -> u32 {
+pub fn config_read_u32(bus: u8, device: u8, function: u8, offset: u8) -> u32 {
     let address: u32 = ((bus as u32) << 16)
         | ((device as u32) << 11)
         | ((function as u32) << 8)
@@ -65,6 +65,21 @@ fn config_read_u32(bus: u8, device: u8, function: u8, offset: u8) -> u32 {
         let mut data_port = Port::<u32>::new(CONFIG_DATA);
         addr_port.write(address);
         data_port.read()
+    }
+}
+
+pub fn config_write_u32(bus: u8, device: u8, function: u8, offset: u8, value: u32) {
+    let address: u32 = ((bus as u32) << 16)
+        | ((device as u32) << 11)
+        | ((function as u32) << 8)
+        | ((offset as u32) & 0xFC)
+        | 0x8000_0000;
+
+    unsafe {
+        let mut addr_port = Port::<u32>::new(CONFIG_ADDRESS);
+        let mut data_port = Port::<u32>::new(CONFIG_DATA);
+        addr_port.write(address);
+        data_port.write(value);
     }
 }
 
@@ -116,6 +131,12 @@ pub fn scan() -> Vec<PciDevice> {
         }
     }
     devices
+}
+
+pub fn find_device(vendor_id: u16, device_id: u16) -> Option<PciDevice> {
+    scan()
+        .into_iter()
+        .find(|d| d.vendor_id == vendor_id && d.device_id == device_id)
 }
 
 pub fn device_count() -> usize {

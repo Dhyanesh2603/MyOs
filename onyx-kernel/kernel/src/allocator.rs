@@ -1,3 +1,4 @@
+use core::sync::atomic::{AtomicBool, Ordering};
 use linked_list_allocator::LockedHeap;
 use x86_64::structures::paging::mapper::MapToError;
 use x86_64::structures::paging::{FrameAllocator, Mapper, Page, PageTableFlags, Size4KiB};
@@ -8,6 +9,11 @@ pub const HEAP_SIZE: usize = 2 * 1024 * 1024; // 2 MiB kernel heap
 
 #[global_allocator]
 static ALLOCATOR: LockedHeap = LockedHeap::empty();
+static INITIALIZED: AtomicBool = AtomicBool::new(false);
+
+pub fn is_initialized() -> bool {
+    INITIALIZED.load(Ordering::Acquire)
+}
 
 pub fn init_heap(
     mapper: &mut impl Mapper<Size4KiB>,
@@ -34,6 +40,7 @@ pub fn init_heap(
     unsafe {
         ALLOCATOR.lock().init(HEAP_START as *mut u8, HEAP_SIZE);
     }
+    INITIALIZED.store(true, Ordering::Release);
 
     Ok(())
 }

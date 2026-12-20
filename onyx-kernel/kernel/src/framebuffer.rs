@@ -1,3 +1,4 @@
+use alloc::string::String;
 use bootloader_api::info::{FrameBuffer, FrameBufferInfo, PixelFormat};
 use core::fmt::{self, Write};
 use font8x8::{UnicodeFonts, BASIC_FONTS};
@@ -36,6 +37,7 @@ pub const COLOR_MATRIX_FG: Rgb = Rgb::new(0x34, 0xD3, 0x99);
 pub const COLOR_MATRIX_BG: Rgb = Rgb::new(0x03, 0x0A, 0x06);
 
 pub static WRITER: Mutex<Option<FrameBufferWriter>> = Mutex::new(None);
+static CAPTURE_BUF: Mutex<Option<String>> = Mutex::new(None);
 
 pub struct FrameBufferWriter {
     framebuffer: &'static mut [u8],
@@ -77,16 +79,23 @@ impl FrameBufferWriter {
     pub fn clear(&mut self) {
         self.x_pos = BORDER_PADDING;
         self.y_pos = CONSOLE_TOP;
-        self.fill_rect(0, STATUS_BAR_HEIGHT, self.info.width, self.info.height.saturating_sub(STATUS_BAR_HEIGHT), self.bg);
+        self.fill_rect(
+            0,
+            STATUS_BAR_HEIGHT,
+            self.info.width,
+            self.info.height.saturating_sub(STATUS_BAR_HEIGHT),
+            self.bg,
+        );
     }
 
+    /// Zero-allocation pinned top status bar (safe to call before kernel heap init).
     pub fn draw_status_bar(&mut self, time_str: &str, mem_str: &str, ticks: u64) {
         let w = self.info.width;
         self.fill_rect(0, 0, w, STATUS_BAR_HEIGHT - 1, COLOR_SURFACE);
         self.fill_rect(0, STATUS_BAR_HEIGHT - 1, w, 1, COLOR_COBALT);
 
         let y = (STATUS_BAR_HEIGHT - 1 - GLYPH_SIZE) / 2;
-        self.draw_text_at(BORDER_PADDING, y, "ONYX KERNEL v0.3.0", COLOR_CRISP_FG, COLOR_SURFACE);
+        self.draw_text_at(BORDER_PADDING, y, "ONYX KERNEL v1.0.0", COLOR_CRISP_FG, COLOR_SURFACE);
         self.draw_text_at(BORDER_PADDING + 20 * GLYPH_SIZE, y, mem_str, COLOR_EMERALD, COLOR_SURFACE);
 
         let mut buf = [0u8; 64];
@@ -138,34 +147,41 @@ impl FrameBufferWriter {
         }
         self.clear();
 
-        // Title bar inside graphics showcase
         let box_x = BORDER_PADDING + 8;
         let box_w = w.saturating_sub((BORDER_PADDING + 8) * 2);
         let box_h = h.saturating_sub(top + 28).min(240);
         self.fill_rect(box_x, top, box_w, box_h, COLOR_SURFACE);
         self.draw_rect_outline(box_x, top, box_w, box_h, COLOR_COBALT);
 
-        self.draw_text_at(box_x + 14, top + 12, "ONYX FRAMEBUFFER GRAPHICS ENGINE (RAW PIXEL OUTPUT)", COLOR_CRISP_FG, COLOR_SURFACE);
+        self.draw_text_at(
+            box_x + 14,
+            top + 12,
+            "ONYX FRAMEBUFFER GRAPHICS ENGINE v1.0.0 (RAW PIXEL OUTPUT)",
+            COLOR_CRISP_FG,
+            COLOR_SURFACE,
+        );
 
-        // Smooth RGB spectrum bar
         let spec_x = box_x + 14;
         let spec_y = top + 34;
         let spec_w = box_w.saturating_sub(28);
         let spec_h = 44;
         for dx in 0..spec_w {
             let t = (dx * 255) / spec_w.max(1);
-            let color = Rgb::new(t as u8, ((dx * 160) / spec_w.max(1) + 40).min(255) as u8, (255 - t) as u8);
+            let color = Rgb::new(
+                t as u8,
+                ((dx * 160) / spec_w.max(1) + 40).min(255) as u8,
+                (255 - t) as u8,
+            );
             self.fill_rect(spec_x + dx, spec_y, 1, spec_h, color);
         }
         self.draw_rect_outline(spec_x, spec_y, spec_w, spec_h, COLOR_CRISP_FG);
 
-        // Geometric telemetry bars
         let bar_y = spec_y + spec_h + 24;
         let labels = [
             ("CPU   ", 180usize, COLOR_COBALT),
             ("MEM   ", 130usize, COLOR_EMERALD),
             ("HEAP  ", 96usize, COLOR_AMBER),
-            ("IRQ   ", 150usize, COLOR_ROSE),
+            ("NET   ", 160usize, COLOR_ROSE),
         ];
         for (i, (label, len, color)) in labels.iter().enumerate() {
             let ry = bar_y + i * 24;
@@ -205,7 +221,7 @@ impl FrameBufferWriter {
         let format = self.info.pixel_format;
         let _ = writeln!(
             self,
-            "  Onyx Kernel v0.3.0  |  x86_64 Bare-Metal  |  {}x{} {:?}",
+            "  Onyx Kernel v1.0.0  |  x86_64 Bare-Metal  |  {}x{} {:?}",
             width, height, format
         );
         self.fg = COLOR_COBALT;
@@ -407,6 +423,16 @@ pub fn init(framebuffer: &'static mut FrameBuffer) {
     });
 }
 
+pub fn start_capture() {
+    interrupts::without_interrupts(|| {
+        *CAPTURE_BUF.lock() = Some(String::new());
+    });
+}
+
+pub fn stop_capture() -> String {
+    interrupts::without_interrupts(|| CAPTURE_BUF.lock().take().unwrap_or_default())
+}
+
 pub fn clear() {
     interrupts::without_interrupts(|| {
         if let Some(writer) = WRITER.lock().as_mut() {
@@ -458,11 +484,18 @@ pub fn status_ok(subsystem: &str, detail: &str) {
         }
     });
     crate::serial_println!("[ OK ] {:<24}{}", subsystem, detail);
+    if crate::allocator::is_initialized() {
+        crate::dmesg::log(&alloc::format!("{}: {}", subsystem, detail));
+    }
 }
 
 #[doc(hidden)]
 pub fn _print(args: fmt::Arguments) {
     interrupts::without_interrupts(|| {
+        if let Some(cap) = CAPTURE_BUF.lock().as_mut() {
+            let _ = cap.write_fmt(args);
+            return;
+        }
         if let Some(writer) = WRITER.lock().as_mut() {
             let _ = writer.write_fmt(args);
         }
@@ -473,6 +506,10 @@ pub fn _print(args: fmt::Arguments) {
 #[doc(hidden)]
 pub fn _print_colored(color: Rgb, args: fmt::Arguments) {
     interrupts::without_interrupts(|| {
+        if let Some(cap) = CAPTURE_BUF.lock().as_mut() {
+            let _ = cap.write_fmt(args);
+            return;
+        }
         if let Some(writer) = WRITER.lock().as_mut() {
             let prev = writer.fg();
             writer.set_fg(color);
