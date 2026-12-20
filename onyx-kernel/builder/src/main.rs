@@ -1,7 +1,9 @@
 use std::env;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const DATA_DISK_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB persistent ATA OnyxFS image
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -43,6 +45,7 @@ fn main() {
 
     let uefi_img = dist_dir.join("onyx-uefi.img");
     let bios_img = dist_dir.join("onyx-bios.img");
+    let data_img = dist_dir.join("onyx-data.img");
 
     println!("[2/3] Creating UEFI bootable disk image...");
     bootloader::UefiBoot::new(&kernel_elf)
@@ -54,29 +57,28 @@ fn main() {
         .create_disk_image(&bios_img)
         .expect("failed to create BIOS disk image");
 
+    if !data_img.exists() {
+        let f = File::create(&data_img).expect("failed to create onyx-data.img");
+        f.set_len(DATA_DISK_BYTES)
+            .expect("failed to size onyx-data.img");
+    }
+
     print_artifact(&uefi_img, "UEFI");
     print_artifact(&bios_img, "BIOS");
+    print_artifact(&data_img, "DATA");
 
     let bios_wsl = to_wsl_path(&bios_img);
     let uefi_wsl = to_wsl_path(&uefi_img);
+    let data_wsl = to_wsl_path(&data_img);
 
-    println!("\nBoot with QEMU (Native):");
-    println!(
-        "  BIOS: qemu-system-x86_64 -drive format=raw,file=\"{}\" -serial stdio -m 256M",
-        bios_img.display()
-    );
-    println!(
-        "  UEFI: qemu-system-x86_64 -bios <OVMF.fd> -drive format=raw,file=\"{}\" -serial stdio -m 256M",
-        uefi_img.display()
-    );
     println!("\nBoot with QEMU (WSL Ubuntu-22.04):");
     println!(
-        "  BIOS: wsl -d Ubuntu-22.04 -- qemu-system-x86_64 -drive format=raw,file={} -display none -serial stdio -no-reboot -m 256M",
-        bios_wsl
+        "  BIOS: wsl -d Ubuntu-22.04 -- qemu-system-x86_64 -drive format=raw,file={},index=0,media=disk -drive format=raw,file={},index=1,media=disk -display none -serial stdio -no-reboot -m 256M",
+        bios_wsl, data_wsl
     );
     println!(
-        "  UEFI: wsl -d Ubuntu-22.04 -- qemu-system-x86_64 -bios /usr/share/ovmf/OVMF.fd -drive format=raw,file={} -display none -serial stdio -no-reboot -m 256M",
-        uefi_wsl
+        "  UEFI: wsl -d Ubuntu-22.04 -- qemu-system-x86_64 -bios /usr/share/ovmf/OVMF.fd -drive format=raw,file={},index=0,media=disk -drive format=raw,file={},index=1,media=disk -display none -serial stdio -no-reboot -m 256M",
+        uefi_wsl, data_wsl
     );
 
     if should_run {
@@ -93,7 +95,9 @@ fn main() {
             println!("\nLaunching native qemu-system-x86_64 with {}...", img.display());
             let mut cmd = Command::new("qemu-system-x86_64");
             cmd.arg("-drive")
-                .arg(format!("format=raw,file={}", img.display()))
+                .arg(format!("format=raw,file={},index=0,media=disk", img.display()))
+                .arg("-drive")
+                .arg(format!("format=raw,file={},index=1,media=disk", data_img.display()))
                 .arg("-serial")
                 .arg("stdio")
                 .arg("-no-reboot")
@@ -111,7 +115,9 @@ fn main() {
                 cmd.args(["-bios", "/usr/share/ovmf/OVMF.fd"]);
             }
             cmd.arg("-drive")
-                .arg(format!("format=raw,file={}", wsl_img))
+                .arg(format!("format=raw,file={},index=0,media=disk", wsl_img))
+                .arg("-drive")
+                .arg(format!("format=raw,file={},index=1,media=disk", data_wsl))
                 .arg("-serial")
                 .arg("stdio")
                 .arg("-no-reboot")

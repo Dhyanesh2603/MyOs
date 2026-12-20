@@ -86,7 +86,7 @@ impl FrameBufferWriter {
         self.fill_rect(0, STATUS_BAR_HEIGHT - 1, w, 1, COLOR_COBALT);
 
         let y = (STATUS_BAR_HEIGHT - 1 - GLYPH_SIZE) / 2;
-        self.draw_text_at(BORDER_PADDING, y, "ONYX KERNEL v0.2.0", COLOR_CRISP_FG, COLOR_SURFACE);
+        self.draw_text_at(BORDER_PADDING, y, "ONYX KERNEL v0.3.0", COLOR_CRISP_FG, COLOR_SURFACE);
         self.draw_text_at(BORDER_PADDING + 20 * GLYPH_SIZE, y, mem_str, COLOR_EMERALD, COLOR_SURFACE);
 
         let mut buf = [0u8; 64];
@@ -205,7 +205,7 @@ impl FrameBufferWriter {
         let format = self.info.pixel_format;
         let _ = writeln!(
             self,
-            "  Onyx Kernel v0.2.0  |  x86_64 Bare-Metal  |  {}x{} {:?}",
+            "  Onyx Kernel v0.3.0  |  x86_64 Bare-Metal  |  {}x{} {:?}",
             width, height, format
         );
         self.fg = COLOR_COBALT;

@@ -11,8 +11,8 @@ use crate::framebuffer::{
 };
 use crate::task::keyboard::{InputEvent, InputStream};
 use crate::{
-    allocator, framebuffer, fs, hlt_loop, interrupts, kprint, kprint_colored, kprintln, ktest,
-    memory, pci, process, rtc, speaker, syscall,
+    allocator, diskfs, elf, framebuffer, fs, hlt_loop, interrupts, kprint, kprint_colored,
+    kprintln, ktest, memory, pci, process, rtc, speaker, syscall,
 };
 
 const MAX_HISTORY: usize = 32;
@@ -73,6 +73,14 @@ fn dispatch(line: &str) {
         "ktest" => {
             let _ = ktest::run_all();
         }
+        "elfinfo" => cmd_elfinfo(rest),
+        "exec" => cmd_exec(rest),
+        "diskinfo" => cmd_diskinfo(),
+        "diskformat" => cmd_diskformat(),
+        "diskls" => cmd_diskls(),
+        "diskwrite" => cmd_diskwrite(rest),
+        "diskcat" => cmd_diskcat(rest),
+        "diskrm" => cmd_diskrm(rest),
         "beep" => cmd_beep(rest),
         "demo" => {
             framebuffer::draw_graphics_demo();
@@ -102,7 +110,7 @@ fn dispatch(line: &str) {
 }
 
 fn cmd_help() {
-    kprint_colored!(COLOR_COBALT, "Onyx Kernel v0.2.0 Built-in Commands\n");
+    kprint_colored!(COLOR_COBALT, "Onyx Kernel v0.3.0 Built-in Commands\n");
     kprint_colored!(COLOR_MUTED, "------------------------------------\n");
     let entries = [
         ("help", "List all available kernel commands"),
@@ -115,18 +123,26 @@ fn cmd_help() {
         ("cpuinfo", "Query CPUID vendor, brand, and feature flags"),
         ("lspci", "Enumerate PCI configuration space devices"),
         ("syscall", "Test software interrupt int 0x80 syscalls"),
-        ("ktest", "Run 7-test Ring-0 kernel self-test suite"),
+        ("ktest", "Run 10-test Ring-0 + Ring-3 self-test suite"),
+        ("elfinfo <path>", "Inspect ELF64 header and PT_LOAD segments"),
+        ("exec <path>", "Load & execute ELF64 binary in Ring-3 (CPL=3)"),
+        ("diskinfo", "Show ATA Primary Slave & OnyxFS status"),
+        ("diskformat", "Format ATA disk with persistent OnyxFS"),
+        ("diskls", "List persistent files on OnyxFS"),
+        ("diskwrite <f> <t>", "Write persistent file to ATA disk"),
+        ("diskcat <file>", "Read persistent file from ATA disk"),
+        ("diskrm <file>", "Delete persistent file from OnyxFS"),
         ("beep [hz] [ticks]", "Play tone on PIT Channel 2 PC speaker"),
         ("demo", "Render raw framebuffer pixel graphics showcase"),
         ("ls [path]", "List directory entries in RamFS"),
         ("cd <path>", "Change working directory"),
         ("pwd", "Print current working directory"),
-        ("cat <file>", "Print contents of a file"),
-        ("hexdump <file>", "Dump file bytes in hex + ASCII"),
-        ("mkdir <dir>", "Create a directory"),
-        ("touch <file>", "Create an empty file"),
-        ("write <file> <text>", "Write text to a file"),
-        ("rm <path>", "Remove a file or empty directory"),
+        ("cat <file>", "Print contents of a RamFS file"),
+        ("hexdump <file>", "Dump RamFS file bytes in hex + ASCII"),
+        ("mkdir <dir>", "Create a RamFS directory"),
+        ("touch <file>", "Create an empty RamFS file"),
+        ("write <file> <text>", "Write text to a RamFS file"),
+        ("rm <path>", "Remove a RamFS file or empty directory"),
         ("ps", "List kernel processes and CPU ticks"),
         ("spawn <name>", "Spawn a tracked kernel task entry"),
         ("kill <pid>", "Terminate a user-spawned kernel task"),
@@ -142,7 +158,7 @@ fn cmd_help() {
 }
 
 fn cmd_uname() {
-    kprintln!("Onyx Kernel v0.2.0 x86_64-unknown-none #![no_std] Rust (Ring-0)");
+    kprintln!("Onyx Kernel v0.3.0 x86_64-unknown-none #![no_std] Rust (Ring-0 + Ring-3)");
 }
 
 fn cmd_neofetch() {
@@ -158,12 +174,16 @@ fn cmd_neofetch() {
     let ticks = interrupts::ticks();
     let irqs = interrupts::irq_count();
     let syscalls = syscall::syscall_count();
+    let disk_str = match diskfs::drive_info() {
+        Some(d) => format!("{} ({} MiB)", d.model, d.size_mib()),
+        None => String::from("none attached"),
+    };
 
     kprint_colored!(COLOR_COBALT, "   ____  _   ___   ____  __   \n");
     kprint_colored!(COLOR_COBALT, "  / __ \\| \\ | \\ \\ / /\\ \\/ /   ");
     kprint_colored!(COLOR_EMERALD, "onyx@kernel\n");
     kprint_colored!(COLOR_COBALT, " | |  | |  \\| |\\ V /  \\  /    ");
-    kprintln!("OS:      Onyx Kernel v0.2.0 (x86_64)");
+    kprintln!("OS:      Onyx Kernel v0.3.0 (x86_64)");
     kprint_colored!(COLOR_COBALT, " | |  | | . ` | | |   /  \\    ");
     kprintln!("CPU:     {}", cpu_brand);
     kprint_colored!(COLOR_COBALT, " | |__| | |\\  | | |  / /\\ \\   ");
@@ -178,6 +198,7 @@ fn cmd_neofetch() {
         heap_used / 1024,
         heap_total / 1024
     );
+    kprintln!("                              Disk:    {}", disk_str);
     kprintln!(
         "                              PCI:     {} device(s) enumerated",
         pci_count
@@ -337,6 +358,164 @@ fn cmd_syscall() {
     kprintln!("  Total int 0x80 invocations: {}", syscall::syscall_count());
 }
 
+fn cmd_elfinfo(path: &str) {
+    if path.is_empty() {
+        kprintln!("usage: elfinfo <path>");
+        return;
+    }
+    match fs::read_bytes(path) {
+        Ok(bytes) => match elf::parse(&bytes) {
+            Ok(info) => {
+                kprint_colored!(COLOR_COBALT, "ELF64 Image: {} ({} bytes)\n", path, bytes.len());
+                kprintln!("  Type:    ET_EXEC ({})  Machine: EM_X86_64 (0x{:x})", info.elf_type, info.machine);
+                kprintln!("  Entry:   0x{:016x}", info.entry);
+                for (i, ph) in info.phdrs.iter().enumerate() {
+                    kprintln!(
+                        "  PH[{}]:   type={} flags=0x{:x} vaddr=0x{:x} off=0x{:x} filesz={} memsz={}",
+                        i, ph.p_type, ph.p_flags, ph.p_vaddr, ph.p_offset, ph.p_filesz, ph.p_memsz
+                    );
+                }
+            }
+            Err(e) => {
+                kprint_colored!(COLOR_ROSE, "elfinfo: ");
+                kprintln!("{}", e);
+            }
+        },
+        Err(e) => {
+            kprint_colored!(COLOR_ROSE, "elfinfo: ");
+            kprintln!("{}", e);
+        }
+    }
+}
+
+fn cmd_exec(path: &str) {
+    if path.is_empty() {
+        kprintln!("usage: exec <elf-path>");
+        return;
+    }
+    match fs::read_bytes(path) {
+        Ok(bytes) => match elf::load_and_exec(&bytes) {
+            Ok(code) => {
+                kprint_colored!(COLOR_EMERALD, "exec: ");
+                kprintln!("'{}' exited with code {}", path, code);
+            }
+            Err(e) => {
+                kprint_colored!(COLOR_ROSE, "exec: ");
+                kprintln!("{}", e);
+            }
+        },
+        Err(e) => {
+            kprint_colored!(COLOR_ROSE, "exec: ");
+            kprintln!("{}", e);
+        }
+    }
+}
+
+fn cmd_diskinfo() {
+    match diskfs::drive_info() {
+        Some(info) => {
+            let formatted = diskfs::is_formatted();
+            kprint_colored!(COLOR_COBALT, "ATA Primary Slave Disk\n");
+            kprintln!("  Model:      {}", info.model);
+            kprintln!("  Capacity:   {} MiB ({} sectors)", info.size_mib(), info.sectors_lba28);
+            kprintln!(
+                "  OnyxFS:     {}",
+                if formatted { "FORMATTED (ONYXFS01)" } else { "UNFORMATTED (run 'diskformat')" }
+            );
+        }
+        None => {
+            kprint_colored!(COLOR_ROSE, "diskinfo: ");
+            kprintln!("no ATA Primary Slave disk detected");
+        }
+    }
+}
+
+fn cmd_diskformat() {
+    match diskfs::format() {
+        Ok(()) => {
+            kprint_colored!(COLOR_EMERALD, "diskformat: ");
+            kprintln!("formatted ATA Primary Slave with ONYXFS01 (32 slots x 4 KiB)");
+        }
+        Err(e) => {
+            kprint_colored!(COLOR_ROSE, "diskformat: ");
+            kprintln!("{}", e);
+        }
+    }
+}
+
+fn cmd_diskls() {
+    match diskfs::list_files() {
+        Ok(files) => {
+            if files.is_empty() {
+                kprint_colored!(COLOR_MUTED, "(empty OnyxFS)\n");
+                return;
+            }
+            for f in files {
+                kprint_colored!(COLOR_CRISP_FG, "  {:<24}", f.name);
+                kprint_colored!(COLOR_MUTED, "{} B  (LBA {}, {} sec)\n", f.size, f.start_lba, f.sector_count);
+            }
+        }
+        Err(e) => {
+            kprint_colored!(COLOR_ROSE, "diskls: ");
+            kprintln!("{}", e);
+        }
+    }
+}
+
+fn cmd_diskwrite(rest: &str) {
+    let mut iter = rest.splitn(2, ' ');
+    let name = iter.next().unwrap_or("").trim();
+    let text = iter.next().unwrap_or("");
+    if name.is_empty() {
+        kprintln!("usage: diskwrite <name> <text>");
+        return;
+    }
+    match diskfs::write_file(name, text.as_bytes()) {
+        Ok(()) => {
+            kprint_colored!(COLOR_EMERALD, "diskwrite: ");
+            kprintln!("wrote {} bytes to '{}'", text.len(), name);
+        }
+        Err(e) => {
+            kprint_colored!(COLOR_ROSE, "diskwrite: ");
+            kprintln!("{}", e);
+        }
+    }
+}
+
+fn cmd_diskcat(name: &str) {
+    if name.is_empty() {
+        kprintln!("usage: diskcat <name>");
+        return;
+    }
+    match diskfs::read_file(name) {
+        Ok(bytes) => {
+            let text = core::str::from_utf8(&bytes).unwrap_or("<binary data>");
+            kprint!("{}", text);
+            if !text.ends_with('\n') {
+                kprintln!();
+            }
+        }
+        Err(e) => {
+            kprint_colored!(COLOR_ROSE, "diskcat: ");
+            kprintln!("{}", e);
+        }
+    }
+}
+
+fn cmd_diskrm(name: &str) {
+    if name.is_empty() {
+        kprintln!("usage: diskrm <name>");
+        return;
+    }
+    match diskfs::delete_file(name) {
+        Ok(()) => kprintln!("deleted '{}' from OnyxFS", name),
+        Err(e) => {
+            kprint_colored!(COLOR_ROSE, "diskrm: ");
+            kprintln!("{}", e);
+        }
+    }
+}
+
 fn cmd_beep(rest: &str) {
     let mut iter = rest.split_whitespace();
     let freq = iter.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(440);
@@ -401,9 +580,8 @@ fn cmd_hexdump(path: &str) {
         kprintln!("usage: hexdump <file>");
         return;
     }
-    match fs::cat(path) {
-        Ok(content) => {
-            let bytes = content.as_bytes();
+    match fs::read_bytes(path) {
+        Ok(bytes) => {
             if bytes.is_empty() {
                 kprintln!("(empty file)");
                 return;

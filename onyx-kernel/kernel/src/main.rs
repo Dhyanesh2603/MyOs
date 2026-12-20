@@ -5,6 +5,9 @@
 extern crate alloc;
 
 mod allocator;
+mod ata;
+mod diskfs;
+mod elf;
 mod framebuffer;
 mod fs;
 mod gdt;
@@ -19,6 +22,7 @@ mod shell;
 mod speaker;
 mod syscall;
 mod task;
+mod usermode;
 
 use bootloader_api::config::Mapping;
 use bootloader_api::{entry_point, BootInfo, BootloaderConfig};
@@ -45,7 +49,7 @@ pub fn hlt_loop() -> ! {
 
 fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     serial::init();
-    serial_println!("\n=== Onyx Kernel v0.2.0 boot ===");
+    serial_println!("\n=== Onyx Kernel v0.3.0 boot ===");
 
     if let Some(fb) = boot_info.framebuffer.as_mut() {
         framebuffer::init(fb);
@@ -55,12 +59,12 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     framebuffer::status_ok("Serial + Framebuffer", "COM1 0x3F8 (IRQ4) & pinned status bar");
 
     gdt::init();
-    framebuffer::status_ok("GDT & TSS", "kernel code/data + 20 KiB IST0 stack");
+    framebuffer::status_ok("GDT & TSS", "Ring-0/Ring-3 segments + IST0 + RSP0");
 
     interrupts::init_idt();
     interrupts::init_pics();
     syscall::init();
-    framebuffer::status_ok("IDT, PIC & Syscalls", "IRQ32/33/36 + int 0x80 dispatch");
+    framebuffer::status_ok("IDT, PIC & Syscalls", "IRQ32/33/36 + DPL3 int 0x80 gate");
 
     let phys_mem_offset = VirtAddr::new(
         boot_info
@@ -81,16 +85,23 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
     allocator::init_heap(&mut mapper, &mut frame_allocator)
         .expect("kernel heap initialization failed");
+    memory::store_manager(mapper, frame_allocator);
     framebuffer::status_ok("Kernel Heap", "2 MiB mapped at 0x4444_4444_0000");
 
     let dt = rtc::read_datetime();
     let pci_count = pci::device_count();
+    let ata_info = ata::identify();
     serial_println!("       RTC: {}  |  PCI devices: {}", dt, pci_count);
-    framebuffer::status_ok("Hardware Drivers", "CMOS RTC, PCI bus scan & PIT2 speaker");
+    if let Some(ref d) = ata_info {
+        serial_println!("       ATA Slave: {} ({} MiB, {} sectors)", d.model, d.size_mib(), d.sectors_lba28);
+        framebuffer::status_ok("Hardware Drivers", "RTC, PCI, PIT2 speaker & ATA PIO disk");
+    } else {
+        framebuffer::status_ok("Hardware Drivers", "RTC, PCI & PIT2 speaker (no ATA slave)");
+    }
 
     fs::init();
     process::init();
-    framebuffer::status_ok("RamFS & Process Table", "/etc, /home, /bin, /tmp; PID 0-2");
+    framebuffer::status_ok("VFS, ELF64 & Procs", "RamFS (/bin/*.elf), OnyxFS, PID 0-2");
 
     shell::refresh_status_bar();
 
