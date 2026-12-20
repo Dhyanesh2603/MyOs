@@ -98,13 +98,16 @@ fn dispatch_common(num: u64, arg0: u64, arg1: u64, from_user: bool) -> u64 {
         SYS_TIME_EPOCH => rtc::read_datetime().to_unix_epoch(),
         SYS_SLEEP => {
             let ticks = arg0.min(50);
-            let start = irq::ticks();
-            // Briefly wait using non-blocking spin only when safe; avoid halting inside nested CLI.
-            if !from_user {
+            // Avoid enabling interrupts when invoked from Ring-0 inside without_interrupts().
+            if !from_user || ticks == 0 {
                 return ticks;
             }
+            let start = irq::ticks();
+            // IDT vector 0x80 is an interrupt gate (IF=0 on entry); enable interrupts around hlt
+            // so PIT IRQ0 can advance the tick counter while sleeping.
             while irq::ticks().wrapping_sub(start) < ticks {
-                core::hint::spin_loop();
+                interrupts::enable_and_hlt();
+                interrupts::disable();
             }
             ticks
         }
