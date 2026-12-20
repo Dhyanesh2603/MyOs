@@ -1,4 +1,5 @@
 import { vfs, normalizePath } from '@core/vfs/vfsService';
+import { safeEvaluateMath } from '@core/math/safeMath';
 import { useProcessStore } from '@core/process/processStore';
 import { executeCode } from '@core/runtime/codeRunner';
 import { usePackageStore } from '@core/packages/packageStore';
@@ -141,7 +142,7 @@ function applyFilter(text: string, segment: string): string {
     const pattern = parts[1] ?? '';
     if (!pattern) return text;
     try {
-      const re = new RegExp(pattern, 'gi');
+      const re = new RegExp(pattern, 'i');
       const matched = text.split('\n').filter((l) => re.test(l));
       return matched.length ? matched.join('\n') : '(no matches)';
     } catch {
@@ -164,17 +165,19 @@ function applyFilter(text: string, segment: string): string {
   }
 
   if (cmd === 'head') {
-    const n = parseInt(parts[1] ?? '10', 10);
+    const rawCount = parts[1] === '-n' ? parts[2] : parts[1];
+    const n = parseInt(rawCount ?? '10', 10);
     return text
       .split('\n')
-      .slice(0, isNaN(n) ? 10 : n)
+      .slice(0, isNaN(n) || n < 0 ? 10 : n)
       .join('\n');
   }
 
   if (cmd === 'tail') {
-    const n = parseInt(parts[1] ?? '10', 10);
+    const rawCount = parts[1] === '-n' ? parts[2] : parts[1];
+    const n = parseInt(rawCount ?? '10', 10);
     const lines = text.split('\n');
-    return lines.slice(Math.max(0, lines.length - (isNaN(n) ? 10 : n))).join('\n');
+    return lines.slice(Math.max(0, lines.length - (isNaN(n) || n < 0 ? 10 : n))).join('\n');
   }
 
   if (cmd === 'sort') {
@@ -555,17 +558,27 @@ export async function executeCommand(
       if (args[0] === '-c') {
         const expr = args.slice(1).join(' ');
         if (!expr) return { output: 'python: missing code expression' };
-        try {
-          // If expression looks like print(...), extract inside
-          const printMatch = expr.match(/^print\((.*)\)$/);
-          const toEval = printMatch && printMatch[1] ? printMatch[1] : expr;
-          const sanitized = toEval.replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false');
-          // eslint-disable-next-line no-eval
-          const res = Function(`"use strict"; return (${sanitized})`)();
-          return { output: String(res) };
-        } catch (err: unknown) {
-          return { output: `Traceback (most recent call last):\n  File "<string>", line 1\nSyntaxError: ${String(err)}` };
+        const printMatch = expr.match(/^print\((.*)\)$/);
+        const toEval = (printMatch && printMatch[1] !== undefined ? printMatch[1] : expr).trim();
+        if (
+          (toEval.startsWith('"') && toEval.endsWith('"')) ||
+          (toEval.startsWith("'") && toEval.endsWith("'"))
+        ) {
+          return { output: toEval.slice(1, -1) };
         }
+        if (toEval === 'True' || toEval === 'False') {
+          return { output: toEval };
+        }
+        const mathResult = safeEvaluateMath(toEval);
+        if (mathResult !== null) {
+          return { output: String(mathResult) };
+        }
+        if (/^-?\d+(\.\d+)?$/.test(toEval)) {
+          return { output: toEval };
+        }
+        return {
+          output: `Traceback (most recent call last):\n  File "<string>", line 1\nValueError: restricted python -c supports safe math and literal print()`,
+        };
       }
 
       if (args.length > 0) {
@@ -832,6 +845,9 @@ export async function executeCommand(
 
       const srcPath = src.startsWith('/') ? src : normalizePath(`${cwd}/${src}`);
       const dstPath = dst.startsWith('/') ? dst : normalizePath(`${cwd}/${dst}`);
+      if (srcPath === dstPath) {
+        return { output: '' };
+      }
 
       try {
         const content = await vfs.readFile(srcPath);
@@ -849,6 +865,9 @@ export async function executeCommand(
 
       const srcPath = src.startsWith('/') ? src : normalizePath(`${cwd}/${src}`);
       const dstPath = dst.startsWith('/') ? dst : normalizePath(`${cwd}/${dst}`);
+      if (srcPath === dstPath) {
+        return { output: '' };
+      }
 
       try {
         const content = await vfs.readFile(srcPath);
@@ -1089,15 +1108,13 @@ export async function executeCommand(
     case 'calc':
     case 'bc': {
       if (args.length === 0) return { output: 'calc: missing mathematical expression' };
-      try {
-        const expr = args.join(' ');
-        const sanitized = expr.replace(/[^0-9+\-*/().%^eE ]/g, '');
-        // eslint-disable-next-line no-eval
-        const result = Function(`"use strict"; return (${sanitized})`)();
-        return { output: `${expr} = ${result}` };
-      } catch {
+      const expr = args.join(' ');
+      const result = safeEvaluateMath(expr);
+      if (result === null) {
         return { output: 'calc: syntax error in expression' };
       }
+      const formatted = Number.isInteger(result) ? String(result) : String(parseFloat(result.toFixed(10)));
+      return { output: `${expr} = ${formatted}` };
     }
 
     case 'tree': {

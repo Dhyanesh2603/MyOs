@@ -60,7 +60,17 @@ export const AppMenu: React.FC = () => {
   const isLight = useThemeStore((s) => s.themeId === 'light');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const dragStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isDraggingApp, setIsDraggingApp] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (dragStartTimerRef.current) {
+        clearTimeout(dragStartTimerRef.current);
+        dragStartTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Auto-focus search input when opened
   useEffect(() => {
@@ -410,11 +420,17 @@ export const AppMenu: React.FC = () => {
                         e.dataTransfer.setData('application/onyx-app-id', app.id);
                         e.dataTransfer.setData('text/plain', app.id);
                         e.dataTransfer.effectAllowed = 'copy';
-                        setTimeout(() => {
+                        if (dragStartTimerRef.current) clearTimeout(dragStartTimerRef.current);
+                        dragStartTimerRef.current = setTimeout(() => {
+                          dragStartTimerRef.current = null;
                           setIsDraggingApp(true);
                         }, 20);
                       }}
                       onDragEnd={() => {
+                        if (dragStartTimerRef.current) {
+                          clearTimeout(dragStartTimerRef.current);
+                          dragStartTimerRef.current = null;
+                        }
                         setIsDraggingApp(false);
                       }}
                       onClick={() => handleLaunch(app.id)}

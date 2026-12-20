@@ -275,6 +275,7 @@ export const ConnectFourApp: React.FC<AppProps> = () => {
         let chosenCol = validCols[Math.floor(Math.random() * validCols.length)]!;
 
         if (aiDiff === 'medium' || aiDiff === 'hard') {
+          let foundWin = false;
           // Check for immediate win for P2
           for (const c of validCols) {
             const testBoard = board.map((r) => [...r]);
@@ -286,12 +287,13 @@ export const ConnectFourApp: React.FC<AppProps> = () => {
             }
             if (checkWin(testBoard)?.winner === 2) {
               chosenCol = c;
+              foundWin = true;
               break;
             }
           }
 
-          // Check to block P1 from winning
-          if (aiDiff === 'hard') {
+          // Check to block P1 from winning only if P2 does not already have a winning move
+          if (aiDiff === 'hard' && !foundWin) {
             for (const c of validCols) {
               const testBoard = board.map((r) => [...r]);
               for (let r = ROWS - 1; r >= 0; r--) {

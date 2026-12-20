@@ -46,6 +46,8 @@ function resolveDefaultApp(ext: string): { id: string; name: string } {
   }
 }
 
+let quickLookRequestSeq = 0;
+
 export const useQuickLookStore = create<QuickLookState>((set, get) => ({
   isOpen: false,
   filePath: null,
@@ -60,6 +62,7 @@ export const useQuickLookStore = create<QuickLookState>((set, get) => ({
     const node = nodes[path];
     if (!node || node.type === 'directory') return;
 
+    const reqId = ++quickLookRequestSeq;
     soundEngine.playClick();
 
     const fileName = path.split('/').pop() || 'file';
@@ -68,6 +71,7 @@ export const useQuickLookStore = create<QuickLookState>((set, get) => ({
 
     try {
       const content = await readFile(path);
+      if (reqId !== quickLookRequestSeq) return;
       set({
         isOpen: true,
         filePath: path,
@@ -78,6 +82,7 @@ export const useQuickLookStore = create<QuickLookState>((set, get) => ({
         appToLaunch,
       });
     } catch {
+      if (reqId !== quickLookRequestSeq) return;
       set({
         isOpen: true,
         filePath: path,
@@ -91,6 +96,7 @@ export const useQuickLookStore = create<QuickLookState>((set, get) => ({
   },
 
   closeQuickLook: () => {
+    quickLookRequestSeq++;
     soundEngine.playClick();
     set({ isOpen: false, filePath: null, fileContent: null });
   },

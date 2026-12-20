@@ -17,6 +17,7 @@ import type { AppManifest, AppProps } from '@contracts/app';
 import { useVFSStore } from '@core/vfs/vfsStore';
 import { useNotificationStore } from '@core/notifications/notificationStore';
 import { soundEngine } from '@core/audio/soundEngine';
+import { useWindowStore } from '@core/window/windowStore';
 
 export type ToolType = 'select' | 'card' | 'shape' | 'pen' | 'connector' | 'eraser';
 export type ShapeKind = 'rectangle' | 'circle' | 'diamond' | 'pill';
@@ -75,7 +76,7 @@ const CARD_PALETTES = [
 
 const PEN_COLORS = ['#38bdf8', '#f43f5e', '#10b981', '#a855f7', '#f59e0b', '#ffffff'];
 
-export const FlowBoardApp: React.FC<AppProps> = () => {
+export const FlowBoardApp: React.FC<AppProps> = ({ windowId }) => {
   const writeFile = useVFSStore((s) => s.writeFile);
   const notify = useNotificationStore((s) => s.notify);
 
@@ -142,7 +143,8 @@ export const FlowBoardApp: React.FC<AppProps> = () => {
 
   useEffect(() => {
     try {
-      localStorage.setItem('flowos_flowboard_strokes_v3', JSON.stringify(strokes));
+      const persisted = strokes.filter((s) => s.id !== 'current-stroke');
+      localStorage.setItem('flowos_flowboard_strokes_v3', JSON.stringify(persisted));
     } catch {}
   }, [strokes]);
 
@@ -293,14 +295,14 @@ export const FlowBoardApp: React.FC<AppProps> = () => {
     }
   };
 
-  const handleMouseUp = () => {
+  const handleMouseUp = useCallback(() => {
     if (isPanningRef.current) {
       isPanningRef.current = false;
     }
     if (draggingItemRef.current) {
       draggingItemRef.current = null;
     }
-    if (isDrawingRef.current && activeTool === 'pen') {
+    if (isDrawingRef.current) {
       isDrawingRef.current = false;
       if (currentStrokeRef.current.length > 1) {
         const finishedStroke: DoodleStroke = {
@@ -315,7 +317,12 @@ export const FlowBoardApp: React.FC<AppProps> = () => {
       }
       currentStrokeRef.current = [];
     }
-  };
+  }, [penColor, penWidth]);
+
+  useEffect(() => {
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => window.removeEventListener('mouseup', handleMouseUp);
+  }, [handleMouseUp]);
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
@@ -570,12 +577,16 @@ export const FlowBoardApp: React.FC<AppProps> = () => {
     }
   };
 
-  // Keyboard Delete Shortcut
+  // Keyboard Delete Shortcut (focused window only)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (useWindowStore.getState().activeWindowId !== windowId) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
-        const activeElem = document.activeElement;
-        if (activeElem && (activeElem.tagName === 'INPUT' || activeElem.tagName === 'TEXTAREA')) {
+        const activeElem = document.activeElement as HTMLElement | null;
+        if (
+          activeElem &&
+          (activeElem.tagName === 'INPUT' || activeElem.tagName === 'TEXTAREA' || activeElem.isContentEditable)
+        ) {
           return; // Let user edit text inside card without deleting element
         }
         soundEngine.playClick();
@@ -587,7 +598,7 @@ export const FlowBoardApp: React.FC<AppProps> = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedId]);
+  }, [selectedId, windowId]);
 
   return (
     <div className="relative flex h-full w-full flex-col bg-[#0b0f17] text-white select-none overflow-hidden font-sans">
@@ -770,6 +781,7 @@ export const FlowBoardApp: React.FC<AppProps> = () => {
                 <input
                   type="text"
                   value={shape.label}
+                  onMouseDown={(e) => e.stopPropagation()}
                   onChange={(e) => {
                     const val = e.target.value;
                     setShapes((prev) =>

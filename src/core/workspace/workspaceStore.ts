@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { soundEngine } from '@core/audio/soundEngine';
+import { useWindowStore } from '@core/window/windowStore';
 
 export interface WorkspaceItem {
   id: number;
@@ -92,6 +93,12 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     let nextActive = activeWorkspaceId;
     if (activeWorkspaceId === id) {
       nextActive = nextList[0]!.id;
+    }
+    const windowStore = useWindowStore.getState();
+    for (const win of Object.values(windowStore.windows)) {
+      if (win.workspaceId === id) {
+        windowStore.setWindowWorkspace(win.id, nextActive);
+      }
     }
     set({ workspaces: nextList, activeWorkspaceId: nextActive });
   },

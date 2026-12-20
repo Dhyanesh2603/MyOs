@@ -132,23 +132,35 @@ export const useBatchRenamerStore = create<BatchRenamerState>((set, get) => ({
 
   getPreviews: () => {
     const state = get();
-    const seenNewNames = new Set<string>();
+    const nodes = useVFSStore.getState().nodes;
+    const selectedSet = new Set(state.selectedPaths);
+    const seenNewPaths = new Set<string>();
 
     return state.selectedPaths.map((originalPath, index) => {
       const parts = originalPath.split('/');
       const originalName = parts[parts.length - 1] ?? '';
       const parentDir = parts.slice(0, -1).join('/');
 
-      const newName = transformName(originalName, index, state);
-      const newPath = `${parentDir}/${newName}`;
+      const newName = transformName(originalName, index, state).trim();
+      const isInvalidName =
+        !newName || newName === '.' || newName === '..' || newName.includes('/');
+      const newPath = isInvalidName ? originalPath : `${parentDir}/${newName}`;
 
-      const hasConflict = seenNewNames.has(newName);
-      seenNewNames.add(newName);
+      const targetExistsOutsideSelection =
+        !isInvalidName && newPath !== originalPath && !!nodes[newPath] && !selectedSet.has(newPath);
+      const isDirectory = nodes[originalPath]?.type === 'directory';
+      const hasConflict =
+        isDirectory ||
+        isInvalidName ||
+        seenNewPaths.has(newPath) ||
+        targetExistsOutsideSelection;
+
+      seenNewPaths.add(newPath);
 
       return {
         originalPath,
         originalName,
-        newName,
+        newName: isInvalidName ? originalName : newName,
         newPath,
         hasConflict,
       };
@@ -159,17 +171,41 @@ export const useBatchRenamerStore = create<BatchRenamerState>((set, get) => ({
     const previews = get().getPreviews();
     const { readFile, writeFile, deleteNode } = useVFSStore.getState();
 
+    const pending = previews.filter(
+      (item) => item.originalPath !== item.newPath && !item.hasConflict
+    );
+
+    // Stage all reads before writing/deleting so chain or swap renames never lose data
+    const staged: Array<{ originalPath: string; newPath: string; content: string }> = [];
+    for (const item of pending) {
+      try {
+        const content = await readFile(item.originalPath);
+        staged.push({ originalPath: item.originalPath, newPath: item.newPath, content });
+      } catch (e) {
+        console.warn('Batch rename read failed for:', item.originalPath, e);
+      }
+    }
+
+    const writtenSources = new Set(staged.map((s) => s.originalPath));
+    const targetPaths = new Set(staged.map((s) => s.newPath));
     let count = 0;
-    for (const item of previews) {
-      if (item.originalPath !== item.newPath && !item.hasConflict) {
-        try {
-          const content = await readFile(item.originalPath);
-          await writeFile(item.newPath, content);
-          await deleteNode(item.originalPath);
-          count++;
-        } catch (e) {
-          console.warn('Batch rename failed for:', item.originalPath, e);
-        }
+
+    for (const item of staged) {
+      try {
+        await writeFile(item.newPath, item.content);
+        count++;
+      } catch (e) {
+        console.warn('Batch rename write failed for:', item.newPath, e);
+        writtenSources.delete(item.originalPath);
+      }
+    }
+
+    for (const src of writtenSources) {
+      if (targetPaths.has(src)) continue;
+      try {
+        await deleteNode(src);
+      } catch (e) {
+        console.warn('Batch rename cleanup failed for:', src, e);
       }
     }
 

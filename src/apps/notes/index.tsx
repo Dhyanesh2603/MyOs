@@ -22,18 +22,28 @@ const NotesApp: React.FC<AppProps> = ({ windowId, processId }) => {
   const [isSaved, setIsSaved] = useState(true);
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit');
 
-  const { writeFile, readFile, nodes } = useVFSStore();
+  const { writeFile, readFile } = useVFSStore();
 
-  // Load existing file if present, or start with empty note
+  // Load existing file only when switching filePath so unrelated VFS updates never wipe edits
   useEffect(() => {
-    if (nodes[filePath]) {
+    let cancelled = false;
+    if (useVFSStore.getState().nodes[filePath]) {
       readFile(filePath)
-        .then((text) => setContent(text))
+        .then((text) => {
+          if (!cancelled) {
+            setContent(text);
+            setIsSaved(true);
+          }
+        })
         .catch(() => {});
     } else {
       setContent('');
+      setIsSaved(true);
     }
-  }, [filePath, nodes, readFile]);
+    return () => {
+      cancelled = true;
+    };
+  }, [filePath, readFile]);
 
   const handleContentChange = (newText: string) => {
     setContent(newText);
@@ -41,8 +51,10 @@ const NotesApp: React.FC<AppProps> = ({ windowId, processId }) => {
   };
 
   const handleSave = async () => {
-    await writeFile(filePath, content);
-    setIsSaved(true);
+    try {
+      await writeFile(filePath, content);
+      setIsSaved(true);
+    } catch {}
   };
 
   // Metrics computation (Obsidian style)

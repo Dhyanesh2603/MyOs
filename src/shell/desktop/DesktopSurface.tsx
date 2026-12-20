@@ -15,6 +15,7 @@ import { useControlCenterStore } from '@core/system/controlCenterStore';
 import { useDesktopStore } from '@core/desktop/desktopStore';
 import { useAppMenuStore } from '@shell/menu/appMenuStore';
 import { useNotificationStore } from '@core/notifications/notificationStore';
+import { useVFSStore } from '@core/vfs/vfsStore';
 import {
   FileText,
   Settings,
@@ -120,7 +121,11 @@ export const DesktopSurface: React.FC<DesktopSurfaceProps> = ({ children }) => {
             label: 'Auto-Arrange Desktop Icons',
             icon: RotateCcw,
             action: () => {
-              const allIds = shortcuts.map((s) => s.id);
+              const vfsNodes = useVFSStore.getState().nodes;
+              const desktopIds = Object.values(vfsNodes)
+                .filter((n) => n.parentPath === '/home/user/Desktop')
+                .map((n) => `vfs-${n.path}`);
+              const allIds = [...shortcuts.map((s) => s.id), ...desktopIds];
               autoArrangeGrid(allIds);
               useNotificationStore.getState().notify({
                 title: 'Desktop Arranged',
@@ -261,7 +266,7 @@ export const DesktopSurface: React.FC<DesktopSurfaceProps> = ({ children }) => {
     // Defocus any currently active window if user clicked the empty desktop
     const winStore = useWindowStore.getState();
     if (winStore.activeWindowId) {
-      winStore.focusWindow('');
+      winStore.clearFocus();
     }
 
     try {

@@ -22,6 +22,10 @@ class AppRegistryService {
     this.registry.set(manifest.id, manifest);
   }
 
+  public unregister(appId: string): void {
+    this.registry.delete(appId);
+  }
+
   /**
    * Retrieves an application manifest by ID.
    */

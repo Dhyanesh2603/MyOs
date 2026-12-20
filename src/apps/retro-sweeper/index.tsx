@@ -103,6 +103,7 @@ export const FlowSweeperApp: React.FC<AppProps> = () => {
   const revealCell = useCallback(
     (r: number, c: number) => {
       if (status === 'lost' || status === 'won') return;
+      if (grid[r]![c]!.isRevealed || grid[r]![c]!.isFlagged) return;
 
       let currentGrid = grid;
       if (isFirstClick) {
@@ -112,7 +113,6 @@ export const FlowSweeperApp: React.FC<AppProps> = () => {
       }
 
       const target = currentGrid[r]![c]!;
-      if (target.isRevealed || target.isFlagged) return;
 
       soundEngine.playClick();
 

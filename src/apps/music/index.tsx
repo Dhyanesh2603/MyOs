@@ -161,9 +161,10 @@ const MusicApp: React.FC<AppProps> = ({ windowId }) => {
     };
   }, [isPlaying]);
 
-  // Clean up audio when window unmounts
+  // Clean up audio and sync store play state when window unmounts
   useEffect(() => {
     return () => {
+      useMediaStore.getState().pause();
       audioEngine.stop();
     };
   }, []);
@@ -269,7 +270,7 @@ const MusicApp: React.FC<AppProps> = ({ windowId }) => {
                         AUDIO
                       </span>
                     )}
-                    {tracks.length > 1 && (
+                    {tracks.length > 0 && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();

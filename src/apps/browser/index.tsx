@@ -100,11 +100,17 @@ function createDefaultTab(id = 'tab-1'): BrowserTab {
 }
 
 function normalizeBookmarkKey(url: string): string {
-  return url
-    .trim()
-    .replace(/[?&]igu=1/, '')
-    .replace(/\/+$/, '')
-    .toLowerCase();
+  const trimmed = url.trim();
+  try {
+    const parsed = new URL(trimmed);
+    parsed.searchParams.delete('igu');
+    return parsed.toString().replace(/\/+$/, '').toLowerCase();
+  } catch {
+    return trimmed
+      .replace(/([?&])igu=1(&|$)/, (_, sep: string, tail: string) => (tail ? sep : ''))
+      .replace(/\/+$/, '')
+      .toLowerCase();
+  }
 }
 
 function loadPersistedBrowserState(): {
@@ -286,7 +292,14 @@ export function getEffectiveIframeUrl(rawUrl: string, isReaderMode: boolean = fa
   // Reader Mode: Jina Reader provides distraction-free framing for any article
   if (isReaderMode) {
     const cleanUrl = rawUrl.replace(/^\/api\/proxy\?url=/, '');
-    const decoded = cleanUrl.startsWith('http') ? cleanUrl : decodeURIComponent(cleanUrl);
+    let decoded = cleanUrl;
+    if (!cleanUrl.startsWith('http')) {
+      try {
+        decoded = decodeURIComponent(cleanUrl);
+      } catch {
+        decoded = cleanUrl;
+      }
+    }
     return `https://r.jina.ai/${decoded}`;
   }
 
@@ -446,9 +459,18 @@ export const BrowserApp: React.FC<AppProps> = ({ windowId }) => {
         const normalized = normalizeUrl(rawTarget);
         finalUrl = normalized.url;
         title = normalized.title;
-        displayUrl = finalUrl.includes('google.com') && finalUrl.includes('igu=1')
-          ? finalUrl.replace(/[?&]igu=1/, '')
-          : finalUrl;
+        displayUrl = (() => {
+          if (finalUrl.includes('google.com') && finalUrl.includes('igu=1')) {
+            try {
+              const u = new URL(finalUrl);
+              u.searchParams.delete('igu');
+              return u.toString();
+            } catch {
+              return finalUrl;
+            }
+          }
+          return finalUrl;
+        })();
       }
 
       // History tracking
@@ -769,6 +791,7 @@ export const BrowserApp: React.FC<AppProps> = ({ windowId }) => {
   // Listen for navigation messages from child iframes (from proxy interceptor)
   useEffect(() => {
     const handleFrameMessage = (event: MessageEvent) => {
+      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
       if (
         event.data &&
         (event.data.type === 'onyx:browser:navigate' || event.data.type === 'flowos:browser:navigate') &&
@@ -776,7 +799,11 @@ export const BrowserApp: React.FC<AppProps> = ({ windowId }) => {
       ) {
         let navigatedUrl = event.data.url;
         if (navigatedUrl.startsWith('/api/proxy?url=')) {
-          navigatedUrl = decodeURIComponent(navigatedUrl.replace(/^\/api\/proxy\?url=/, ''));
+          try {
+            navigatedUrl = decodeURIComponent(navigatedUrl.replace(/^\/api\/proxy\?url=/, ''));
+          } catch {
+            return;
+          }
         }
         setInputUrl(navigatedUrl);
         updateTab(activeTabId, {
@@ -1148,11 +1175,15 @@ export const BrowserApp: React.FC<AppProps> = ({ windowId }) => {
       <div className="relative flex-1 overflow-hidden bg-white">
         <iframe
           ref={iframeRef}
-          key={`${activeTab.refreshKey}-${activeTab.isReaderMode ? 'reader' : 'live'}`}
+          key={`${activeTab.id}-${activeTab.refreshKey}-${activeTab.isReaderMode ? 'reader' : 'live'}`}
           src={effectiveIframeUrl}
           srcDoc={activeTab.srcDoc}
           title={activeTab.title}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-presentation allow-pointer-lock"
+          sandbox={
+            activeTab.srcDoc || isProxied
+              ? 'allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-presentation allow-pointer-lock'
+              : 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-presentation allow-pointer-lock'
+          }
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; camera; microphone; geolocation; display-capture"
           referrerPolicy="no-referrer"
           allowFullScreen

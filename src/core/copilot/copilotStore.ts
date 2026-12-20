@@ -101,6 +101,14 @@ function executeOsTool(toolName: string, rawArg?: string): CopilotToolExecution 
   const arg = (rawArg || '').trim();
 
   if (name === 'open_app') {
+    if (!arg) {
+      return {
+        tool: 'open_app',
+        label: 'Open Application',
+        status: 'error',
+        detail: 'Missing application name.',
+      };
+    }
     const apps = appRegistry.getAll();
     const q = arg.toLowerCase();
     const match =
@@ -385,31 +393,48 @@ async function callRemoteProvider(
   prompt: string
 ): Promise<string> {
   const systemPrompt = buildSystemPrompt();
-  const recentHistory = history.slice(-8);
+  const recentHistory = history.filter((m) => m.id !== 'welcome').slice(-8);
 
   if (config.provider === 'openai') {
     const baseUrl = (config.baseUrl || DEFAULT_API_CONFIG.baseUrl).replace(/\/+$/, '');
+    let parsedBase: URL;
+    try {
+      parsedBase = new URL(baseUrl);
+    } catch {
+      throw new Error('Invalid OpenAI-compatible base URL.');
+    }
+    if (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:') {
+      throw new Error('Base URL must use http: or https:.');
+    }
     const model = config.model.trim() || 'gpt-4o-mini';
 
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey.trim()}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          ...recentHistory.map((m) => ({
-            role: m.sender === 'user' ? 'user' : 'assistant',
-            content: m.content,
-          })),
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.5,
-      }),
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey.trim()}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...recentHistory.map((m) => ({
+              role: m.sender === 'user' ? 'user' : 'assistant',
+              content: m.content,
+            })),
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.5,
+        }),
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
@@ -430,22 +455,43 @@ async function callRemoteProvider(
       model
     )}:generateContent?key=${encodeURIComponent(config.apiKey.trim())}`;
 
-    const contents = [
-      ...recentHistory.map((m) => ({
-        role: m.sender === 'user' ? 'user' : 'model',
-        parts: [{ text: m.content }],
-      })),
-      { role: 'user', parts: [{ text: prompt }] },
-    ];
+    const rawTurns = recentHistory.map((m) => ({
+      role: m.sender === 'user' ? 'user' : 'model',
+      parts: [{ text: m.content }],
+    }));
+    const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [];
+    for (const turn of rawTurns) {
+      if (contents.length === 0 && turn.role !== 'user') continue;
+      const last = contents[contents.length - 1];
+      if (last && last.role === turn.role) {
+        last.parts[0]!.text += `\n\n${turn.parts[0]!.text}`;
+      } else {
+        contents.push({ role: turn.role, parts: [{ text: turn.parts[0]!.text }] });
+      }
+    }
+    const lastContent = contents[contents.length - 1];
+    if (lastContent && lastContent.role === 'user') {
+      lastContent.parts[0]!.text += `\n\n${prompt}`;
+    } else {
+      contents.push({ role: 'user', parts: [{ text: prompt }] });
+    }
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents,
-      }),
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents,
+        }),
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');

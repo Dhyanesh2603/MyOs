@@ -165,6 +165,10 @@ export const CyberPongApp: React.FC<AppProps> = () => {
   // Keyboard controls listener
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
       const k = stateRef.current.keys;
       if (e.key === 'w' || e.key === 'W') k.w = true;
       if (e.key === 's' || e.key === 'S') k.s = true;
@@ -325,44 +329,45 @@ export const CyberPongApp: React.FC<AppProps> = () => {
             }
 
             // Scoring
+            let nextP1 = scoreP1;
+            let nextP2 = scoreP2;
+            let nextWinner = winner;
             if (s.ballX < 0) {
               // Player 2 Scores
               triggerSound(200, 'sawtooth', 0.2);
-              setScoreP2((prev) => {
-                const next = prev + 1;
-                if (next >= 7) {
-                  setWinner(mode === 'ai' ? 'Cyber Bot' : 'Player 2 (Rose)');
-                  triggerSound(600, 'sine', 0.4);
-                } else {
-                  resetBall(false);
-                }
-                return next;
-              });
+              nextP2 = scoreP2 + 1;
+              setScoreP2(nextP2);
+              if (nextP2 >= 7) {
+                nextWinner = mode === 'ai' ? 'Cyber Bot' : 'Player 2 (Rose)';
+                setWinner(nextWinner);
+                triggerSound(600, 'sine', 0.4);
+              } else {
+                resetBall(false);
+              }
             } else if (s.ballX > s.canvasWidth) {
               // Player 1 Scores
               triggerSound(880, 'sine', 0.2);
-              setScoreP1((prev) => {
-                const next = prev + 1;
-                if (next >= 7) {
-                  setWinner('Player 1 (Cyan)');
-                  triggerSound(600, 'sine', 0.4);
-                } else {
-                  resetBall(true);
-                }
-                return next;
-              });
+              nextP1 = scoreP1 + 1;
+              setScoreP1(nextP1);
+              if (nextP1 >= 7) {
+                nextWinner = 'Player 1 (Cyan)';
+                setWinner(nextWinner);
+                triggerSound(600, 'sine', 0.4);
+              } else {
+                resetBall(true);
+              }
             }
 
-            // AirBridge Broadcast host sync
+            // AirBridge Broadcast host sync with freshly computed scores/winner
             if (mode === 'airbridge' && isHost && channelRef.current) {
               channelRef.current.postMessage({
                 type: 'SYNC_STATE',
                 ballX: s.ballX,
                 ballY: s.ballY,
                 p1Y: s.p1Y,
-                scoreP1,
-                scoreP2,
-                winner,
+                scoreP1: nextP1,
+                scoreP2: nextP2,
+                winner: nextWinner,
               });
             }
           }

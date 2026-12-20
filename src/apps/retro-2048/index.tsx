@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { RotateCcw, Trophy, Award, Gamepad2, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 import type { AppManifest, AppProps } from '@contracts/app';
 import { soundEngine } from '@core/audio/soundEngine';
+import { useWindowStore } from '@core/window/windowStore';
 
 interface TileItem {
   id: number;
@@ -63,7 +64,7 @@ function canMove(tiles: TileItem[]): boolean {
   return false;
 }
 
-export const Flow2048App: React.FC<AppProps> = () => {
+export const Flow2048App: React.FC<AppProps> = ({ windowId }) => {
   const [tiles, setTiles] = useState<TileItem[]>(() => {
     const t1 = createTile(Math.floor(Math.random() * 4), Math.floor(Math.random() * 4));
     let t2Row = Math.floor(Math.random() * 4);
@@ -91,161 +92,157 @@ export const Flow2048App: React.FC<AppProps> = () => {
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const cleanTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const floatTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const tilesRef = useRef<TileItem[]>(tiles);
+  tilesRef.current = tiles;
 
   useEffect(() => {
     return () => {
       if (cleanTimeoutRef.current) {
         clearTimeout(cleanTimeoutRef.current);
       }
+      floatTimeoutsRef.current.forEach((t) => clearTimeout(t));
+      floatTimeoutsRef.current = [];
     };
   }, []);
 
   const move = useCallback(
     (direction: 'left' | 'right' | 'up' | 'down') => {
-      if (gameOver) return;
+      if (gameOver || won) return;
 
-      setTiles((prevTiles) => {
-        // First clean up any lingering toDelete tiles
-        const activeTiles = prevTiles
-          .filter((t) => !t.toDelete)
-          .map((t) => ({ ...t, isMerged: false, isNew: false }));
+      const prevTiles = tilesRef.current;
+      // First clean up any lingering toDelete tiles
+      const activeTiles = prevTiles
+        .filter((t) => !t.toDelete)
+        .map((t) => ({ ...t, isMerged: false, isNew: false }));
 
-        let scoreGained = 0;
-        let hasMoved = false;
+      let scoreGained = 0;
+      let hasMoved = false;
 
-        const isHorizontal = direction === 'left' || direction === 'right';
-        const isReverse = direction === 'right' || direction === 'down';
+      const isHorizontal = direction === 'left' || direction === 'right';
+      const isReverse = direction === 'right' || direction === 'down';
 
-        const lines: TileItem[][] = Array.from({ length: 4 }, () => []);
+      const lines: TileItem[][] = Array.from({ length: 4 }, () => []);
 
-        // Group tiles into rows or columns
-        activeTiles.forEach((tile) => {
-          const lineIdx = isHorizontal ? tile.row : tile.col;
-          lines[lineIdx]!.push(tile);
-        });
-
-        const newTiles: TileItem[] = [];
-
-        // Slide each line
-        lines.forEach((line) => {
-          line.sort((a, b) => {
-            const coordA = isHorizontal ? a.col : a.row;
-            const coordB = isHorizontal ? b.col : b.row;
-            return isReverse ? coordB - coordA : coordA - coordB;
-          });
-
-          let targetCoord = isReverse ? 3 : 0;
-          let lastMerged = false;
-
-          for (let i = 0; i < line.length; i++) {
-            const curr = { ...line[i]! };
-            const currentCoord = isHorizontal ? curr.col : curr.row;
-
-            if (
-              i > 0 &&
-              !lastMerged &&
-              line[i - 1]!.val === curr.val &&
-              !line[i - 1]!.toDelete
-            ) {
-              // Merge into previous tile
-              const prev = newTiles[newTiles.length - 1]!;
-              const targetSlot = isHorizontal ? prev.col : prev.row;
-
-              if (isHorizontal) {
-                curr.col = targetSlot;
-              } else {
-                curr.row = targetSlot;
-              }
-
-              curr.toDelete = true;
-              prev.val *= 2;
-              prev.isMerged = true;
-              lastMerged = true;
-              scoreGained += prev.val;
-              hasMoved = true;
-              newTiles.push(curr);
-            } else {
-              if (currentCoord !== targetCoord) {
-                hasMoved = true;
-              }
-              if (isHorizontal) {
-                curr.col = targetCoord;
-              } else {
-                curr.row = targetCoord;
-              }
-              if (isReverse) {
-                targetCoord--;
-              } else {
-                targetCoord++;
-              }
-              lastMerged = false;
-              newTiles.push(curr);
-            }
-          }
-        });
-
-        if (!hasMoved) {
-          return prevTiles;
-        }
-
-        // Play feedback sounds
-        soundEngine.playClick();
-        if (scoreGained > 0) {
-          soundEngine.playSnap();
-          setScore((s) => {
-            const updated = s + scoreGained;
-            if (updated > bestScore) {
-              setBestScore(updated);
-              try {
-                localStorage.setItem('onyx_2048_best', String(updated));
-              } catch {}
-            }
-            return updated;
-          });
-
-          const floatId = Date.now() + Math.random();
-          setFloatingScores((prev) => [...prev, { id: floatId, points: scoreGained }]);
-          setTimeout(() => {
-            setFloatingScores((prev) => prev.filter((f) => f.id !== floatId));
-          }, 800);
-        }
-
-        // Schedule deletion of absorbed tiles and spawning of new tile
-        if (cleanTimeoutRef.current) clearTimeout(cleanTimeoutRef.current);
-        cleanTimeoutRef.current = setTimeout(() => {
-          setTiles((currentTiles) => {
-            const remaining = currentTiles
-              .filter((t) => !t.toDelete)
-              .map((t) => ({ ...t, isMerged: false }));
-
-            // Check if 2048 won
-            if (remaining.some((t) => t.val >= 2048)) {
-              setWon(true);
-            }
-
-            const freeSlots = getAvailableCells(remaining);
-            if (freeSlots.length > 0) {
-              const spot = freeSlots[Math.floor(Math.random() * freeSlots.length)]!;
-              const spawned = createTile(spot.row, spot.col);
-              const nextState = [...remaining, spawned];
-
-              if (!canMove(nextState)) {
-                setGameOver(true);
-              }
-              return nextState;
-            }
-
-            if (!canMove(remaining)) {
-              setGameOver(true);
-            }
-            return remaining;
-          });
-        }, 110);
-
-        return newTiles;
+      // Group tiles into rows or columns
+      activeTiles.forEach((tile) => {
+        const lineIdx = isHorizontal ? tile.row : tile.col;
+        lines[lineIdx]!.push(tile);
       });
+
+      const newTiles: TileItem[] = [];
+
+      // Slide each line
+      lines.forEach((line) => {
+        line.sort((a, b) => {
+          const coordA = isHorizontal ? a.col : a.row;
+          const coordB = isHorizontal ? b.col : b.row;
+          return isReverse ? coordB - coordA : coordA - coordB;
+        });
+
+        let targetCoord = isReverse ? 3 : 0;
+        let lastMerged = false;
+
+        for (let i = 0; i < line.length; i++) {
+          const curr = { ...line[i]! };
+          const currentCoord = isHorizontal ? curr.col : curr.row;
+
+          if (
+            i > 0 &&
+            !lastMerged &&
+            line[i - 1]!.val === curr.val &&
+            !line[i - 1]!.toDelete
+          ) {
+            // Merge into previous tile
+            const prev = newTiles[newTiles.length - 1]!;
+            const targetSlot = isHorizontal ? prev.col : prev.row;
+
+            if (isHorizontal) {
+              curr.col = targetSlot;
+            } else {
+              curr.row = targetSlot;
+            }
+
+            curr.toDelete = true;
+            prev.val *= 2;
+            prev.isMerged = true;
+            lastMerged = true;
+            scoreGained += prev.val;
+            hasMoved = true;
+            newTiles.push(curr);
+          } else {
+            if (currentCoord !== targetCoord) {
+              hasMoved = true;
+            }
+            if (isHorizontal) {
+              curr.col = targetCoord;
+            } else {
+              curr.row = targetCoord;
+            }
+            if (isReverse) {
+              targetCoord--;
+            } else {
+              targetCoord++;
+            }
+            lastMerged = false;
+            newTiles.push(curr);
+          }
+        }
+      });
+
+      if (!hasMoved) return;
+
+      tilesRef.current = newTiles;
+      setTiles(newTiles);
+
+      // Run side effects outside the React state updater so StrictMode never double-scores
+      soundEngine.playClick();
+      if (scoreGained > 0) {
+        soundEngine.playSnap();
+        const updatedScore = score + scoreGained;
+        setScore(updatedScore);
+        if (updatedScore > bestScore) {
+          setBestScore(updatedScore);
+          try {
+            localStorage.setItem('onyx_2048_best', String(updatedScore));
+          } catch {}
+        }
+
+        const floatId = Date.now() + Math.random();
+        setFloatingScores((prev) => [...prev, { id: floatId, points: scoreGained }]);
+        const fTimer = setTimeout(() => {
+          floatTimeoutsRef.current = floatTimeoutsRef.current.filter((t) => t !== fTimer);
+          setFloatingScores((prev) => prev.filter((f) => f.id !== floatId));
+        }, 800);
+        floatTimeoutsRef.current.push(fTimer);
+      }
+
+      // Schedule deletion of absorbed tiles and spawning of new tile
+      if (cleanTimeoutRef.current) clearTimeout(cleanTimeoutRef.current);
+      cleanTimeoutRef.current = setTimeout(() => {
+        const remaining = tilesRef.current
+          .filter((t) => !t.toDelete)
+          .map((t) => ({ ...t, isMerged: false }));
+
+        if (remaining.some((t) => t.val >= 2048)) {
+          setWon(true);
+        }
+
+        const freeSlots = getAvailableCells(remaining);
+        let nextState: TileItem[] = remaining;
+        if (freeSlots.length > 0) {
+          const spot = freeSlots[Math.floor(Math.random() * freeSlots.length)]!;
+          nextState = [...remaining, createTile(spot.row, spot.col)];
+        }
+        tilesRef.current = nextState;
+        setTiles(nextState);
+
+        if (!canMove(nextState)) {
+          setGameOver(true);
+        }
+      }, 110);
     },
-    [gameOver, bestScore]
+    [gameOver, won, score, bestScore]
   );
 
   const resetGame = () => {
@@ -270,6 +267,11 @@ export const Flow2048App: React.FC<AppProps> = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (useWindowStore.getState().activeWindowId !== windowId) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
       const key = e.key.toLowerCase();
       if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'].includes(key)) {
         e.preventDefault();
@@ -281,7 +283,7 @@ export const Flow2048App: React.FC<AppProps> = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [move]);
+  }, [move, windowId]);
 
   // Touch & Mouse Drag Handlers
   const handleTouchStart = (clientX: number, clientY: number) => {

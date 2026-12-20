@@ -159,6 +159,7 @@ export const DesktopIcons: React.FC = () => {
   const selectedId = useDesktopStore((state) => state.selectedIconId);
   const setSelectedId = useDesktopStore((state) => state.setSelectedIconId);
   const storedPositions = useDesktopStore((state) => state.positions);
+  const layoutMode = useDesktopStore((state) => state.layoutMode);
   const shortcuts = useDesktopStore((state) => state.shortcuts);
   const setAllPositions = useDesktopStore((state) => state.setAllPositions);
   const removeAppShortcut = useDesktopStore((state) => state.removeAppShortcut);
@@ -216,6 +217,7 @@ export const DesktopIcons: React.FC = () => {
   };
 
   const handleDragMove = (id: string, currentX: number, currentY: number) => {
+    if (layoutMode !== 'grid') return;
     const targetSlot = snapToGrid(currentX, currentY);
     const targetKey = `${targetSlot.x},${targetSlot.y}`;
 
@@ -245,10 +247,9 @@ export const DesktopIcons: React.FC = () => {
   };
 
   const handleDragEnd = (id: string, finalX: number, finalY: number) => {
-    const targetSlot = snapToGrid(finalX, finalY);
-
-    setLivePositions((prev) => {
-      const next = { ...prev };
+    const next = { ...livePositions };
+    if (layoutMode === 'grid') {
+      const targetSlot = snapToGrid(finalX, finalY);
 
       // Ensure no collision in final positions
       const conflicting = Object.keys(next).find(
@@ -259,12 +260,12 @@ export const DesktopIcons: React.FC = () => {
         next[conflicting] = { ...dragOriginPosRef.current };
       }
       next[id] = targetSlot;
+    } else {
+      next[id] = { x: Math.max(0, Math.round(finalX)), y: Math.max(0, Math.round(finalY)) };
+    }
 
-      // Commit to desktop store and persist to localStorage
-      setAllPositions(next);
-      return next;
-    });
-
+    setLivePositions(next);
+    setAllPositions(next);
     soundEngine.playSnap();
     setDraggingId(null);
     lastHoverTargetRef.current = null;

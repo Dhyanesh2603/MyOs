@@ -57,6 +57,15 @@ const STORAGE_KEY = 'flowos_custom_web_apps_v1';
 const CustomWebAppViewer: React.FC<AppProps & { appDef: CustomWebAppDef }> = ({ appDef }) => {
   const [iframeKey, setIframeKey] = useState(0);
 
+  const safeUrl = (() => {
+    try {
+      const parsed = new URL(appDef.url);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : 'about:blank';
+    } catch {
+      return 'about:blank';
+    }
+  })();
+
   return (
     <div className="flex h-full w-full flex-col bg-surface-panel text-content-primary">
       {/* Top Controls Header */}
@@ -81,7 +90,7 @@ const CustomWebAppViewer: React.FC<AppProps & { appDef: CustomWebAppDef }> = ({ 
             <RotateCw className="h-3 w-3" />
           </button>
           <a
-            href={appDef.url}
+            href={safeUrl}
             target="_blank"
             rel="noreferrer"
             title="Open in new browser tab"
@@ -96,11 +105,11 @@ const CustomWebAppViewer: React.FC<AppProps & { appDef: CustomWebAppDef }> = ({ 
       <div className="relative flex-1 w-full h-full bg-surface-canvas overflow-hidden">
         <iframe
           key={iframeKey}
-          src={appDef.url}
+          src={safeUrl}
           title={appDef.name}
           className="h-full w-full border-none"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-          allow="accelerometer; camera; encrypted-media; geolocation; gyroscope; microphone; midi; clipboard-read; clipboard-write;"
+          sandbox="allow-scripts allow-forms allow-popups allow-modals"
+          allow="accelerometer; encrypted-media; gyroscope;"
         />
       </div>
     </div>
@@ -137,9 +146,11 @@ export const useCustomAppStore = create<CustomAppStoreState>((set, get) => ({
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
-        const parsed: CustomWebAppDef[] = JSON.parse(stored);
-        set({ customApps: parsed });
-        parsed.forEach((app) => registerManifestForApp(app));
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          set({ customApps: parsed });
+          parsed.forEach((app) => registerManifestForApp(app));
+        }
       }
     } catch (e) {
       console.error('[CustomAppStore] Failed to load custom apps:', e);
@@ -148,10 +159,21 @@ export const useCustomAppStore = create<CustomAppStoreState>((set, get) => ({
 
   createWebApp: (def) => {
     const slug = def.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
-    const id = `webapp-${slug}-${Date.now().toString().slice(-4)}`;
+    const id = `webapp-${slug}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    let sanitizedUrl = def.url;
+    try {
+      const parsed = new URL(def.url);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        sanitizedUrl = 'about:blank';
+      }
+    } catch {
+      sanitizedUrl = 'about:blank';
+    }
 
     const newApp: CustomWebAppDef = {
       ...def,
+      url: sanitizedUrl,
       id,
       createdAt: Date.now(),
     };
@@ -186,6 +208,7 @@ export const useCustomAppStore = create<CustomAppStoreState>((set, get) => ({
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     } catch {}
 
+    appRegistry.unregister(id);
     useDockStore.getState().unpinApp(id);
 
     useNotificationStore.getState().notify({

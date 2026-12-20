@@ -39,52 +39,13 @@ import { IosAppIcon } from '@shell/icons/IosAppIcon';
 import { useNotificationStore } from '@core/notifications/notificationStore';
 import { usePersonalOsStore, PersonalOsTab } from '@core/personal-os/personalOsStore';
 import { evaluateSpotlightQuery } from '@core/spotlight/evaluator';
+import { safeEvaluateMath } from '@core/math/safeMath';
+import { useSessionStore } from '@core/session/sessionStore';
 
 function tryEvaluateMath(raw: string): string | null {
-  const q = raw.trim();
-  if (!q) return null;
-
-  // Percentage pattern: "20% of 150"
-  const percentMatch = q.match(/^([\d.]+)\s*%\s*of\s*([\d.]+)$/i);
-  if (percentMatch && percentMatch[1] && percentMatch[2]) {
-    const p = parseFloat(percentMatch[1]);
-    const total = parseFloat(percentMatch[2]);
-    if (!isNaN(p) && !isNaN(total)) {
-      return String((p / 100) * total);
-    }
-  }
-
-  let expr = q.replace(/\^/g, '**');
-  expr = expr.replace(/sqrt\(/gi, 'Math.sqrt(');
-  expr = expr.replace(/sin\(/gi, 'Math.sin(');
-  expr = expr.replace(/cos\(/gi, 'Math.cos(');
-  expr = expr.replace(/tan\(/gi, 'Math.tan(');
-  expr = expr.replace(/log\(/gi, 'Math.log10(');
-  expr = expr.replace(/ln\(/gi, 'Math.log(');
-  expr = expr.replace(/pi\b/gi, 'Math.PI');
-  expr = expr.replace(/e\b/gi, 'Math.E');
-
-  if (!/^[\d\s+\-*/.(),%]|Math\.(sqrt|sin|cos|tan|log10|log|PI|E)/.test(expr)) {
-    return null;
-  }
-  const sanitized = expr.replace(/Math\.(sqrt|sin|cos|tan|log10|log|PI|E)/g, '');
-  if (/[a-zA-Z_$]/.test(sanitized)) {
-    return null;
-  }
-  if (!/[+\-*/%]|Math\./.test(expr)) {
-    return null;
-  }
-
-  try {
-    // eslint-disable-next-line no-new-func
-    const val = Function(`"use strict"; return (${expr});`)();
-    if (typeof val === 'number' && !isNaN(val) && isFinite(val)) {
-      return Number.isInteger(val) ? String(val) : String(parseFloat(val.toFixed(6)));
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  const val = safeEvaluateMath(raw);
+  if (val === null) return null;
+  return Number.isInteger(val) ? String(val) : String(parseFloat(val.toFixed(6)));
 }
 
 function formatLocalDateKey(date: Date): string {
@@ -110,6 +71,7 @@ export const CommandPalette: React.FC = () => {
   // Global hotkey: Cmd+K / Ctrl+K
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (useSessionStore.getState().isLocked) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         toggle();

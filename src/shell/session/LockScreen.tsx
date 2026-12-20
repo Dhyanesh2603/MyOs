@@ -10,8 +10,9 @@ export const LockScreen: React.FC = () => {
   const [timeStr, setTimeStr] = useState('');
   const [dateStr, setDateStr] = useState('');
 
-  // Live time ticker
+  // Live time ticker (only runs while locked)
   useEffect(() => {
+    if (!isLocked) return;
     const update = () => {
       const now = new Date();
       setTimeStr(
@@ -24,7 +25,7 @@ export const LockScreen: React.FC = () => {
     update();
     const interval = setInterval(update, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isLocked]);
 
   // Keyboard input when locked
   useEffect(() => {
@@ -83,7 +84,7 @@ export const LockScreen: React.FC = () => {
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
         transition={{ duration: 0.35, ease: 'easeOut' }}
-        className="fixed inset-0 z-[10000] flex flex-col items-center justify-between bg-black/90 p-8 text-white backdrop-blur-2xl select-none"
+        className="fixed inset-0 z-[11000] flex flex-col items-center justify-between bg-black/90 p-8 text-white backdrop-blur-2xl select-none"
         style={{
           backgroundImage: 'radial-gradient(circle at center, rgba(15, 17, 21, 0.95) 0%, rgba(5, 6, 8, 0.98) 100%)',
         }}

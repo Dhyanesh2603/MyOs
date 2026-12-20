@@ -69,7 +69,7 @@ export async function executeCode(code: string, timeoutMs = 4500): Promise<Execu
     let isFinished = false;
 
     const cleanup = () => {
-      if (timer) clearTimeout(timer);
+      if (timer !== null) clearTimeout(timer);
       if (worker) {
         worker.terminate();
         worker = null;
@@ -98,16 +98,33 @@ export async function executeCode(code: string, timeoutMs = 4500): Promise<Execu
         }
       }, timeoutMs);
 
+      const MAX_LOGS = 500;
+      const MAX_LOG_CHARS = 4000;
+
       worker.onmessage = (event) => {
         if (isFinished) return;
         const data = event.data;
+        if (!data || typeof data !== 'object') return;
 
         if (data.type === 'log') {
-          logs.push({
-            level: data.level,
-            message: data.message,
-            timestamp: data.timestamp,
-          });
+          if (logs.length < MAX_LOGS) {
+            const level =
+              data.level === 'info' || data.level === 'warn' || data.level === 'error'
+                ? data.level
+                : 'log';
+            const message = String(data.message ?? '').slice(0, MAX_LOG_CHARS);
+            logs.push({
+              level,
+              message,
+              timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now(),
+            });
+          } else if (logs.length === MAX_LOGS) {
+            logs.push({
+              level: 'warn',
+              message: `Log output capped at ${MAX_LOGS} entries.`,
+              timestamp: Date.now(),
+            });
+          }
         } else if (data.type === 'done') {
           isFinished = true;
           const duration = Math.round(performance.now() - startTime);

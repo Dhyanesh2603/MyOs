@@ -41,6 +41,14 @@ export const PaintApp: React.FC<AppProps> = ({ windowId, initialData }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const loadedFilePathRef = useRef<string | null>(null);
+  const initializedRef = useRef(false);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    };
+  }, []);
 
   const customState = useWindowStore(
     (state) => state.windows[windowId]?.customState as { initialData?: { filePath?: string } } | undefined
@@ -91,12 +99,12 @@ export const PaintApp: React.FC<AppProps> = ({ windowId, initialData }) => {
     const newWidth = Math.max(300, Math.floor(rect.width));
     const newHeight = Math.max(200, Math.floor(rect.height));
 
-    if (canvas.width === newWidth && canvas.height === newHeight) return;
+    if (initializedRef.current && canvas.width === newWidth && canvas.height === newHeight) return;
 
-    // Cache existing drawing pixels
+    // Cache existing drawing pixels only after first initialization
     const ctx = canvas.getContext('2d');
     let existingData: ImageData | null = null;
-    if (ctx && canvas.width > 0 && canvas.height > 0) {
+    if (initializedRef.current && ctx && canvas.width > 0 && canvas.height > 0) {
       try {
         existingData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       } catch {}
@@ -111,10 +119,11 @@ export const PaintApp: React.FC<AppProps> = ({ windowId, initialData }) => {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, newWidth, newHeight);
 
-      // Restore artwork
+      // Restore artwork if already initialized; otherwise push blank initial snapshot
       if (existingData) {
         ctx.putImageData(existingData, 0, 0);
       } else {
+        initializedRef.current = true;
         pushUndoState();
       }
     }
@@ -259,30 +268,35 @@ export const PaintApp: React.FC<AppProps> = ({ windowId, initialData }) => {
     };
 
     const pixelStack: [number, number][] = [[x0, y0]];
+    const visited = new Uint8Array(w * h);
 
     while (pixelStack.length > 0) {
       const [curX, curY] = pixelStack.pop()!;
       let newY = curY;
-      let idx = (newY * w + curX) * 4;
+      let pIdx = newY * w + curX;
+      let idx = pIdx * 4;
 
-      while (newY >= 0 && colorMatch(idx)) {
+      while (newY >= 0 && !visited[pIdx] && colorMatch(idx)) {
         newY--;
+        pIdx -= w;
         idx -= w * 4;
       }
+      pIdx += w;
       idx += w * 4;
       newY++;
 
       let reachLeft = false;
       let reachRight = false;
 
-      while (newY < h && colorMatch(idx)) {
+      while (newY < h && !visited[pIdx] && colorMatch(idx)) {
+        visited[pIdx] = 1;
         data[idx] = fillR;
         data[idx + 1] = fillG;
         data[idx + 2] = fillB;
         data[idx + 3] = fillA;
 
         if (curX > 0) {
-          if (colorMatch(idx - 4)) {
+          if (!visited[pIdx - 1] && colorMatch(idx - 4)) {
             if (!reachLeft) {
               pixelStack.push([curX - 1, newY]);
               reachLeft = true;
@@ -293,7 +307,7 @@ export const PaintApp: React.FC<AppProps> = ({ windowId, initialData }) => {
         }
 
         if (curX < w - 1) {
-          if (colorMatch(idx + 4)) {
+          if (!visited[pIdx + 1] && colorMatch(idx + 4)) {
             if (!reachRight) {
               pixelStack.push([curX + 1, newY]);
               reachRight = true;
@@ -304,6 +318,7 @@ export const PaintApp: React.FC<AppProps> = ({ windowId, initialData }) => {
         }
 
         newY++;
+        pIdx += w;
         idx += w * 4;
       }
     }
@@ -494,7 +509,8 @@ export const PaintApp: React.FC<AppProps> = ({ windowId, initialData }) => {
         message: `${filename} successfully exported to VFS.`,
         type: 'success',
       });
-      setTimeout(() => setIsSaved(false), 3000);
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = setTimeout(() => setIsSaved(false), 3000);
     } catch {
       notify({
         title: 'Save Failed',
