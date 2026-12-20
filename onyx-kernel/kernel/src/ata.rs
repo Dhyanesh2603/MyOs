@@ -165,6 +165,7 @@ pub fn read_sector(lba: u32, buf: &mut [u8; 512]) -> Result<(), &'static str> {
         Port::<u8>::new(ATA_LBA_MID).write(((lba >> 8) & 0xFF) as u8);
         Port::<u8>::new(ATA_LBA_HIGH).write(((lba >> 16) & 0xFF) as u8);
         Port::<u8>::new(ATA_STATUS_CMD).write(CMD_READ_SECTORS);
+        io_delay();
     }
 
     wait_drq()?;
@@ -196,6 +197,7 @@ pub fn write_sector(lba: u32, buf: &[u8; 512]) -> Result<(), &'static str> {
         Port::<u8>::new(ATA_LBA_MID).write(((lba >> 8) & 0xFF) as u8);
         Port::<u8>::new(ATA_LBA_HIGH).write(((lba >> 16) & 0xFF) as u8);
         Port::<u8>::new(ATA_STATUS_CMD).write(CMD_WRITE_SECTORS);
+        io_delay();
     }
 
     wait_drq()?;
@@ -206,8 +208,18 @@ pub fn write_sector(lba: u32, buf: &[u8; 512]) -> Result<(), &'static str> {
             let word = u16::from_le_bytes([buf[i * 2], buf[i * 2 + 1]]);
             data_port.write(word);
         }
-        Port::<u8>::new(ATA_STATUS_CMD).write(CMD_CACHE_FLUSH);
     }
-    wait_not_busy()?;
+    let st = wait_not_busy()?;
+    if (st & (STATUS_ERR | STATUS_DF)) != 0 {
+        return Err("ATA write error/device fault");
+    }
+    unsafe {
+        Port::<u8>::new(ATA_STATUS_CMD).write(CMD_CACHE_FLUSH);
+        io_delay();
+    }
+    let flush_st = wait_not_busy()?;
+    if (flush_st & (STATUS_ERR | STATUS_DF)) != 0 {
+        return Err("ATA cache flush error/device fault");
+    }
     Ok(())
 }

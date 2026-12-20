@@ -94,6 +94,32 @@ fn main() {
         let status = if native_ok {
             println!("\nLaunching native qemu-system-x86_64 with {}...", img.display());
             let mut cmd = Command::new("qemu-system-x86_64");
+            if use_uefi {
+                let ovmf_path = std::env::var("OVMF_PATH")
+                    .ok()
+                    .filter(|p| Path::new(p).exists())
+                    .or_else(|| {
+                        [
+                            "/usr/share/ovmf/OVMF.fd",
+                            "/usr/share/OVMF/OVMF_CODE.fd",
+                            "/usr/share/edk2/x64/OVMF.fd",
+                        ]
+                        .into_iter()
+                        .find(|p| Path::new(p).exists())
+                        .map(String::from)
+                    });
+                match ovmf_path {
+                    Some(p) => {
+                        cmd.args(["-bios", &p]);
+                    }
+                    None => {
+                        eprintln!(
+                            "OVMF firmware not found for native --uefi run. Set OVMF_PATH to your OVMF.fd file."
+                        );
+                        std::process::exit(1);
+                    }
+                }
+            }
             cmd.arg("-drive")
                 .arg(format!("format=raw,file={},index=0,media=disk", img.display()))
                 .arg("-drive")

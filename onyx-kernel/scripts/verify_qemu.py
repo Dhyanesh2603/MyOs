@@ -30,7 +30,7 @@ def to_wsl_path(path: Path) -> str:
     return s.replace("\\", "/")
 
 
-def run_qemu_session(name: str, drive_args: list[str], actions: list[tuple[bytes, bool]]) -> tuple[bool, str, int | None]:
+def run_qemu_session(name: str, drive_args: list[str], actions: list[tuple[bytes, bool]]) -> tuple[bool, str, dict[str, str], int | None]:
     """Runs one QEMU boot session. Each action is (raw_bytes_to_send, wait_for_prompt)."""
     cmd = [
         "wsl", "-d", "Ubuntu-22.04", "--", "qemu-system-x86_64",
@@ -85,20 +85,25 @@ def run_qemu_session(name: str, drive_args: list[str], actions: list[tuple[bytes
         print(f"[{name}] TIMEOUT waiting for initial prompt!")
         if proc.poll() is None:
             proc.terminate()
-        return False, get_text(), proc.returncode
+        return False, get_text(), {}, proc.returncode
 
     print(f"[{name}] Booted! Executing {len(actions)} step(s)...", flush=True)
     assert proc.stdin is not None
+    step_outputs: dict[str, str] = {}
+    all_waits_ok = True
     for payload, wait in actions:
         offset = len(get_text())
         proc.stdin.write(payload)
         proc.stdin.flush()
         if wait:
             if not wait_for_prompt(offset, 12.0):
-                print(f"[{name}] WARN: timeout waiting for prompt after {payload!r}", flush=True)
+                print(f"[{name}] FAIL: timeout waiting for prompt after {payload!r}", flush=True)
+                all_waits_ok = False
             time.sleep(0.12)
         else:
             time.sleep(0.15)
+        key = payload.decode("utf-8", errors="replace").strip()
+        step_outputs[key] = get_text()[offset:]
 
     try:
         proc.wait(timeout=8.0)
@@ -107,7 +112,7 @@ def run_qemu_session(name: str, drive_args: list[str], actions: list[tuple[bytes
         proc.wait(timeout=5.0)
 
     done.wait(timeout=2.0)
-    return True, get_text(), proc.returncode
+    return all_waits_ok, get_text(), step_outputs, proc.returncode
 
 
 def main() -> int:
@@ -132,7 +137,7 @@ def main() -> int:
         "-drive", f"format=raw,file={uefi_wsl},index=0,media=disk",
     ] + data_drive
 
-    boot1_ok, boot1_out, boot1_rc = run_qemu_session("BOOT1_BIOS", bios_drive, [
+    boot1_ok, boot1_out, b1, boot1_rc = run_qemu_session("BOOT1_BIOS", bios_drive, [
         (b"uname\n", True),
         (b"neofetch\n", True),
         (b"ktest\n", True),
@@ -154,14 +159,14 @@ def main() -> int:
         (b"shutdown\n", False),
     ])
 
-    boot2_ok, boot2_out, boot2_rc = run_qemu_session("BOOT2_BIOS_PERSIST", bios_drive, [
+    boot2_ok, boot2_out, b2, boot2_rc = run_qemu_session("BOOT2_BIOS_PERSIST", bios_drive, [
         (b"ls /disk\n", True),
         (b"cat /disk/ring3.txt\n", True),
         (b"cat /disk/ver.txt\n", True),
         (b"shutdown\n", False),
     ])
 
-    boot3_ok, boot3_out, boot3_rc = run_qemu_session("BOOT3_UEFI", uefi_drive, [
+    boot3_ok, boot3_out, b3, boot3_rc = run_qemu_session("BOOT3_UEFI", uefi_drive, [
         (b"uname\n", True),
         (b"netinfo\n", True),
         (b"cat /disk/ring3.txt\n", True),
@@ -169,26 +174,28 @@ def main() -> int:
     ])
 
     checks = [
-        ("BOOT1 BIOS booted to prompt", boot1_ok),
-        ("BOOT1 KTEST SUMMARY: 14/14 PASSED", "KTEST SUMMARY: 14/14 PASSED" in boot1_out),
-        ("BOOT1 E1000 Link UP", "Link:       UP" in boot1_out),
-        ("BOOT1 E1000 ARP DMA TX ping", "ARP request transmitted via E1000 DMA TX to 10.0.2.2" in boot1_out),
-        ("BOOT1 Ring-3 bench.elf 100 syscalls", "Ring-3 bench: 100 syscalls completed!" in boot1_out),
-        ("BOOT1 Ring-3 disktest.elf wrote /disk/ring3.txt", "Written from Ring-3 ELF64!" in boot1_out),
-        ("BOOT1 shell pipe lspci | grep Intel", "00:00.0" in boot1_out and "Intel" in boot1_out),
-        ("BOOT1 /proc/version virtual file", "Onyx Kernel v1.0.0" in boot1_out),
-        ("BOOT1 calc 42 * 10 == 420", "420" in boot1_out),
-        ("BOOT1 Tab autocomplete + Ctrl+C cancel", "neofetch" in boot1_out and "^C" in boot1_out),
+        ("BOOT1 BIOS booted to prompt (all waits ok)", boot1_ok),
+        ("BOOT1 KTEST SUMMARY: 14/14 PASSED", "KTEST SUMMARY: 14/14 PASSED" in b1.get("ktest", "")),
+        ("BOOT1 E1000 Link UP", "Link:       UP" in b1.get("netinfo", "")),
+        ("BOOT1 E1000 ARP DMA TX ping", "ARP request transmitted via E1000 DMA TX to 10.0.2.2" in b1.get("ping 10.0.2.2", "")),
+        ("BOOT1 Ring-3 bench.elf 100 syscalls", "Ring-3 bench: 100 syscalls completed!" in b1.get("exec /bin/bench.elf", "")),
+        ("BOOT1 Ring-3 disktest.elf wrote /disk/ring3.txt", "Written from Ring-3 ELF64!" in b1.get("cat /disk/ring3.txt", "")),
+        ("BOOT1 shell pipe lspci | grep Intel", "00:00.0" in b1.get("lspci | grep Intel", "") and "Intel" in b1.get("lspci | grep Intel", "")),
+        ("BOOT1 /proc/version virtual file", "Onyx Kernel v1.0.0" in b1.get("cat /proc/version", "")),
+        ("BOOT1 calc 42 * 10 == 420", "420" in b1.get("calc 42 * 10", "")),
+        ("BOOT1 Tab autocomplete + Ctrl+C cancel", "neofetch" in b1.get("neo", "") and "^C" in b1.get("\x03", "")),
         ("BOOT1 no KERNEL PANIC", "[KERNEL PANIC]" not in boot1_out),
         ("BOOT1 clean ACPI exit 0", boot1_rc == 0),
-        ("BOOT2 BIOS booted after cold reboot", boot2_ok),
-        ("BOOT2 Ring-3 /disk/ring3.txt survived reboot", "Written from Ring-3 ELF64!" in boot2_out),
-        ("BOOT2 redirected /disk/ver.txt survived reboot", "Onyx Kernel v1.0.0" in boot2_out),
+        ("BOOT2 BIOS booted after cold reboot (all waits ok)", boot2_ok),
+        ("BOOT2 Ring-3 /disk/ring3.txt survived reboot", "Written from Ring-3 ELF64!" in b2.get("cat /disk/ring3.txt", "")),
+        ("BOOT2 redirected /disk/ver.txt survived reboot", "Onyx Kernel v1.0.0" in b2.get("cat /disk/ver.txt", "")),
+        ("BOOT2 no KERNEL PANIC", "[KERNEL PANIC]" not in boot2_out),
         ("BOOT2 clean ACPI exit 0", boot2_rc == 0),
-        ("BOOT3 UEFI booted to prompt", boot3_ok),
-        ("BOOT3 UEFI E1000 detected", "Intel E1000 Gigabit Ethernet" in boot3_out),
-        ("BOOT3 UEFI read /disk/ring3.txt", "Written from Ring-3 ELF64!" in boot3_out),
+        ("BOOT3 UEFI booted to prompt (all waits ok)", boot3_ok),
+        ("BOOT3 UEFI E1000 detected", "Intel E1000 Gigabit Ethernet" in b3.get("netinfo", "")),
+        ("BOOT3 UEFI read /disk/ring3.txt", "Written from Ring-3 ELF64!" in b3.get("cat /disk/ring3.txt", "")),
         ("BOOT3 no KERNEL PANIC", "[KERNEL PANIC]" not in boot3_out),
+        ("BOOT3 clean ACPI exit 0", boot3_rc == 0),
     ]
 
     print("\n=== ONYX KERNEL v1.0.0 VERIFICATION ===")

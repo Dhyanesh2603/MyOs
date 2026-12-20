@@ -160,6 +160,9 @@ pub fn write_file(name: &str, data: &[u8]) -> Result<(), &'static str> {
     if name.is_empty() || name.len() > 31 {
         return Err("filename must be 1..31 bytes");
     }
+    if name.bytes().any(|b| b == 0 || b == b'/') {
+        return Err("filename cannot contain NUL or '/'");
+    }
     if data.len() > MAX_FILE_SIZE {
         return Err("file exceeds 4 KiB slot limit");
     }
@@ -207,11 +210,28 @@ pub fn read_file(name: &str) -> Result<Vec<u8>, &'static str> {
         .ok_or("file not found on OnyxFS")?;
 
     let total = entry.size as usize;
+    if total > MAX_FILE_SIZE {
+        return Err("corrupt OnyxFS entry: size exceeds slot limit");
+    }
+    if entry.sector_count > SECTORS_PER_SLOT {
+        return Err("corrupt OnyxFS entry: sector count exceeds slot limit");
+    }
+    let data_end_lba = DATA_START_LBA + (MAX_FILES as u32) * SECTORS_PER_SLOT;
+    if entry.start_lba < DATA_START_LBA || entry.start_lba >= data_end_lba {
+        return Err("corrupt OnyxFS entry: invalid start LBA");
+    }
     let mut out = Vec::with_capacity(total);
     let mut sec = [0u8; 512];
 
     for s in 0..entry.sector_count {
-        ata::read_sector(entry.start_lba + s, &mut sec)?;
+        let lba = entry
+            .start_lba
+            .checked_add(s)
+            .ok_or("corrupt OnyxFS entry: LBA overflow")?;
+        if lba >= data_end_lba {
+            return Err("corrupt OnyxFS entry: LBA out of bounds");
+        }
+        ata::read_sector(lba, &mut sec)?;
         let remaining = total.saturating_sub(out.len());
         let take = remaining.min(512);
         out.extend_from_slice(&sec[..take]);

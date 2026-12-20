@@ -138,9 +138,13 @@ impl BootInfoFrameAllocator {
         let mut frame_count: usize = 0;
         for region in memory_regions.iter() {
             if region.kind == MemoryRegionKind::Usable {
-                let len = region.end.saturating_sub(region.start);
-                usable_bytes = usable_bytes.saturating_add(len);
-                frame_count = frame_count.saturating_add((len / 4096) as usize);
+                let start = (region.start.saturating_add(4095)) & !4095;
+                let end = region.end & !4095;
+                if end > start {
+                    let len = end - start;
+                    usable_bytes = usable_bytes.saturating_add(len);
+                    frame_count = frame_count.saturating_add((len / 4096) as usize);
+                }
             }
         }
         TOTAL_USABLE_BYTES.store(usable_bytes, Ordering::Relaxed);
@@ -157,7 +161,11 @@ impl BootInfoFrameAllocator {
         self.memory_regions
             .iter()
             .filter(|r| r.kind == MemoryRegionKind::Usable)
-            .map(|r| r.start..r.end)
+            .filter_map(|r| {
+                let start = (r.start.saturating_add(4095)) & !4095;
+                let end = r.end & !4095;
+                if end > start { Some(start..end) } else { None }
+            })
             .flat_map(|r| r.step_by(4096))
             .map(|addr| PhysFrame::containing_address(PhysAddr::new(addr)))
     }

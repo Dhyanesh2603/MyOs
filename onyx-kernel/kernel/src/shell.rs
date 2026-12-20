@@ -3,6 +3,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use conquer_once::spin::Lazy;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use futures_util::stream::StreamExt;
 use raw_cpuid::CpuId;
 use spin::Mutex;
@@ -19,6 +20,8 @@ use crate::{
 };
 
 const MAX_HISTORY: usize = 32;
+const MAX_SH_DEPTH: usize = 8;
+static SH_DEPTH: AtomicUsize = AtomicUsize::new(0);
 
 const BUILTIN_COMMANDS: &[&str] = &[
     "beep", "calc", "cat", "cd", "clear", "color", "cp", "cpuinfo", "date", "demo", "diskcat",
@@ -101,6 +104,7 @@ fn expand_vars(input: &str) -> String {
     let mut out = String::new();
     let bytes = input.as_bytes();
     let mut i = 0;
+    let mut plain_start = 0;
     while i < bytes.len() {
         if bytes[i] == b'$' {
             let start = i + 1;
@@ -111,17 +115,19 @@ fn expand_vars(input: &str) -> String {
                 end += 1;
             }
             if end > start {
+                out.push_str(&input[plain_start..i]);
                 let key = &input[start..end];
                 if let Some(val) = env.get(key) {
                     out.push_str(val);
                 }
                 i = end;
+                plain_start = end;
                 continue;
             }
         }
-        out.push(bytes[i] as char);
         i += 1;
     }
+    out.push_str(&input[plain_start..]);
     out
 }
 
@@ -862,6 +868,12 @@ fn cmd_sh(path: &str) {
         kprintln!("usage: sh <script-path>");
         return;
     }
+    let depth = SH_DEPTH.fetch_add(1, Ordering::Relaxed);
+    if depth >= MAX_SH_DEPTH {
+        SH_DEPTH.fetch_sub(1, Ordering::Relaxed);
+        kprintln!("sh: max script recursion depth ({}) exceeded", MAX_SH_DEPTH);
+        return;
+    }
     match vfs::cat(path) {
         Ok(script) => {
             for line in script.lines() {
@@ -870,6 +882,7 @@ fn cmd_sh(path: &str) {
         }
         Err(e) => kprintln!("sh: {}", e),
     }
+    SH_DEPTH.fetch_sub(1, Ordering::Relaxed);
 }
 
 fn cmd_env() {

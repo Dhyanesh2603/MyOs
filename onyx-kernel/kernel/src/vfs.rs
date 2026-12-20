@@ -154,8 +154,16 @@ pub fn ls(path: Option<&str>) -> Result<Vec<(String, bool, usize)>, &'static str
     fs::ls(Some(&norm))
 }
 
+fn is_under_mount(norm: &str, mount: &str) -> bool {
+    norm == mount
+        || (norm.starts_with(mount) && norm.as_bytes().get(mount.len()) == Some(&b'/'))
+}
+
 pub fn read_bytes(path: &str) -> Result<Vec<u8>, &'static str> {
     let norm = normalize(path);
+    if norm == "/proc" || norm == "/disk" {
+        return Err("is a directory");
+    }
     if let Some(name) = norm.strip_prefix("/proc/") {
         return read_proc_file(name).map(|s| s.into_bytes());
     }
@@ -167,6 +175,9 @@ pub fn read_bytes(path: &str) -> Result<Vec<u8>, &'static str> {
 
 pub fn cat(path: &str) -> Result<String, &'static str> {
     let norm = normalize(path);
+    if norm == "/proc" || norm == "/disk" {
+        return Err("is a directory");
+    }
     if let Some(name) = norm.strip_prefix("/proc/") {
         return read_proc_file(name);
     }
@@ -179,8 +190,11 @@ pub fn cat(path: &str) -> Result<String, &'static str> {
 
 pub fn write_file(path: &str, content: &str) -> Result<(), &'static str> {
     let norm = normalize(path);
-    if norm.starts_with("/proc") {
+    if is_under_mount(&norm, "/proc") {
         return Err("/proc is read-only virtual telemetry");
+    }
+    if norm == "/disk" {
+        return Err("is a directory");
     }
     if let Some(name) = norm.strip_prefix("/disk/") {
         return diskfs::write_file(name, content.as_bytes());
@@ -189,7 +203,11 @@ pub fn write_file(path: &str, content: &str) -> Result<(), &'static str> {
 }
 
 pub fn append_file(path: &str, content: &str) -> Result<(), &'static str> {
-    let existing = cat(path).unwrap_or_default();
+    let existing = match cat(path) {
+        Ok(s) => s,
+        Err("no such file or directory") | Err("file not found on OnyxFS") => String::new(),
+        Err(e) => return Err(e),
+    };
     let mut combined = existing;
     combined.push_str(content);
     write_file(path, &combined)
@@ -197,8 +215,11 @@ pub fn append_file(path: &str, content: &str) -> Result<(), &'static str> {
 
 pub fn rm(path: &str) -> Result<(), &'static str> {
     let norm = normalize(path);
-    if norm.starts_with("/proc") {
+    if is_under_mount(&norm, "/proc") {
         return Err("/proc is read-only");
+    }
+    if norm == "/disk" {
+        return Err("cannot remove mount point /disk");
     }
     if let Some(name) = norm.strip_prefix("/disk/") {
         return diskfs::delete_file(name);
@@ -210,8 +231,11 @@ pub fn cp(src: &str, dst: &str) -> Result<usize, &'static str> {
     let data = read_bytes(src)?;
     let len = data.len();
     let norm_dst = normalize(dst);
-    if norm_dst.starts_with("/proc") {
+    if is_under_mount(&norm_dst, "/proc") {
         return Err("/proc is read-only");
+    }
+    if norm_dst == "/disk" {
+        return Err("is a directory");
     }
     if let Some(name) = norm_dst.strip_prefix("/disk/") {
         diskfs::write_file(name, &data)?;
