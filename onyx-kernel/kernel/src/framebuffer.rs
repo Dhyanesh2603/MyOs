@@ -1,4 +1,5 @@
 use alloc::string::String;
+use alloc::vec::Vec;
 use bootloader_api::info::{FrameBuffer, FrameBufferInfo, PixelFormat};
 use core::fmt::{self, Write};
 use font8x8::{UnicodeFonts, BASIC_FONTS};
@@ -37,7 +38,7 @@ pub const COLOR_MATRIX_FG: Rgb = Rgb::new(0x34, 0xD3, 0x99);
 pub const COLOR_MATRIX_BG: Rgb = Rgb::new(0x03, 0x0A, 0x06);
 
 pub static WRITER: Mutex<Option<FrameBufferWriter>> = Mutex::new(None);
-static CAPTURE_BUF: Mutex<Option<String>> = Mutex::new(None);
+static CAPTURE_BUF: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub struct FrameBufferWriter {
     framebuffer: &'static mut [u8],
@@ -425,12 +426,27 @@ pub fn init(framebuffer: &'static mut FrameBuffer) {
 
 pub fn start_capture() {
     interrupts::without_interrupts(|| {
-        *CAPTURE_BUF.lock() = Some(String::new());
+        CAPTURE_BUF.lock().push(String::new());
     });
 }
 
 pub fn stop_capture() -> String {
-    interrupts::without_interrupts(|| CAPTURE_BUF.lock().take().unwrap_or_default())
+    interrupts::without_interrupts(|| CAPTURE_BUF.lock().pop().unwrap_or_default())
+}
+
+pub fn panic_print(info: &core::panic::PanicInfo) {
+    if let Some(mut guard) = WRITER.try_lock() {
+        if let Some(writer) = guard.as_mut() {
+            let prev = writer.fg();
+            writer.set_fg(COLOR_ROSE);
+            let _ = write!(writer, "\n[KERNEL PANIC] ");
+            writer.set_fg(prev);
+            let _ = writeln!(writer, "{}", info);
+        }
+    }
+    if let Some(mut serial) = crate::serial::SERIAL1.try_lock() {
+        let _ = writeln!(serial, "\n[KERNEL PANIC] {}", info);
+    }
 }
 
 pub fn clear() {
@@ -492,7 +508,7 @@ pub fn status_ok(subsystem: &str, detail: &str) {
 #[doc(hidden)]
 pub fn _print(args: fmt::Arguments) {
     interrupts::without_interrupts(|| {
-        if let Some(cap) = CAPTURE_BUF.lock().as_mut() {
+        if let Some(cap) = CAPTURE_BUF.lock().last_mut() {
             let _ = cap.write_fmt(args);
             return;
         }
@@ -506,7 +522,7 @@ pub fn _print(args: fmt::Arguments) {
 #[doc(hidden)]
 pub fn _print_colored(color: Rgb, args: fmt::Arguments) {
     interrupts::without_interrupts(|| {
-        if let Some(cap) = CAPTURE_BUF.lock().as_mut() {
+        if let Some(cap) = CAPTURE_BUF.lock().last_mut() {
             let _ = cap.write_fmt(args);
             return;
         }

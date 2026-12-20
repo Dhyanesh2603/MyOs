@@ -35,11 +35,27 @@ impl InterruptIndex {
 
 static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
     let mut idt = InterruptDescriptorTable::new();
+    idt.divide_error.set_handler_fn(divide_error_handler);
+    idt.debug.set_handler_fn(debug_handler);
     idt.breakpoint.set_handler_fn(breakpoint_handler);
+    idt.overflow.set_handler_fn(overflow_handler);
+    idt.bound_range_exceeded
+        .set_handler_fn(bound_range_exceeded_handler);
     idt.invalid_opcode.set_handler_fn(invalid_opcode_handler);
+    idt.device_not_available
+        .set_handler_fn(device_not_available_handler);
+    idt.segment_not_present
+        .set_handler_fn(segment_not_present_handler);
+    idt.stack_segment_fault
+        .set_handler_fn(stack_segment_fault_handler);
     idt.general_protection_fault
         .set_handler_fn(general_protection_fault_handler);
     idt.page_fault.set_handler_fn(page_fault_handler);
+    idt.x87_floating_point
+        .set_handler_fn(x87_floating_point_handler);
+    idt.alignment_check.set_handler_fn(alignment_check_handler);
+    idt.simd_floating_point
+        .set_handler_fn(simd_floating_point_handler);
     unsafe {
         idt.double_fault
             .set_handler_fn(double_fault_handler)
@@ -73,6 +89,105 @@ pub fn ticks() -> u64 {
 
 pub fn irq_count() -> u64 {
     IRQ_COUNT.load(Ordering::Relaxed)
+}
+
+fn handle_user_or_kernel_fault(
+    name: &str,
+    stack_frame: &mut InterruptStackFrame,
+    error_code: Option<u64>,
+    exit_code: i64,
+) {
+    if stack_frame.code_segment.rpl() == PrivilegeLevel::Ring3 {
+        if let Some(err) = error_code {
+            kprint_colored!(
+                COLOR_ROSE,
+                "[USER FAULT] {} in Ring-3 (err=0x{:x}) @ 0x{:x} — terminating user process\n",
+                name,
+                err,
+                stack_frame.instruction_pointer.as_u64()
+            );
+        } else {
+            kprint_colored!(
+                COLOR_ROSE,
+                "[USER FAULT] {} in Ring-3 @ 0x{:x} — terminating user process\n",
+                name,
+                stack_frame.instruction_pointer.as_u64()
+            );
+        }
+        usermode::abort_from_fault(stack_frame, exit_code);
+        return;
+    }
+    if let Some(err) = error_code {
+        kprint_colored!(COLOR_ROSE, "\n[EXCEPTION] {} (err=0x{:x})\n", name, err);
+    } else {
+        kprint_colored!(COLOR_ROSE, "\n[EXCEPTION] {}\n", name);
+    }
+    kprintln!("{:#?}", stack_frame);
+    hlt_loop();
+}
+
+extern "x86-interrupt" fn divide_error_handler(mut stack_frame: InterruptStackFrame) {
+    handle_user_or_kernel_fault("#DE divide error", &mut stack_frame, None, -8);
+}
+
+extern "x86-interrupt" fn debug_handler(mut stack_frame: InterruptStackFrame) {
+    handle_user_or_kernel_fault("#DB debug exception", &mut stack_frame, None, -5);
+}
+
+extern "x86-interrupt" fn overflow_handler(mut stack_frame: InterruptStackFrame) {
+    handle_user_or_kernel_fault("#OF overflow", &mut stack_frame, None, -8);
+}
+
+extern "x86-interrupt" fn bound_range_exceeded_handler(mut stack_frame: InterruptStackFrame) {
+    handle_user_or_kernel_fault("#BR bound range exceeded", &mut stack_frame, None, -11);
+}
+
+extern "x86-interrupt" fn device_not_available_handler(mut stack_frame: InterruptStackFrame) {
+    handle_user_or_kernel_fault("#NM device not available", &mut stack_frame, None, -8);
+}
+
+extern "x86-interrupt" fn segment_not_present_handler(
+    mut stack_frame: InterruptStackFrame,
+    error_code: u64,
+) {
+    handle_user_or_kernel_fault(
+        "#NP segment not present",
+        &mut stack_frame,
+        Some(error_code),
+        -11,
+    );
+}
+
+extern "x86-interrupt" fn stack_segment_fault_handler(
+    mut stack_frame: InterruptStackFrame,
+    error_code: u64,
+) {
+    handle_user_or_kernel_fault(
+        "#SS stack segment fault",
+        &mut stack_frame,
+        Some(error_code),
+        -11,
+    );
+}
+
+extern "x86-interrupt" fn x87_floating_point_handler(mut stack_frame: InterruptStackFrame) {
+    handle_user_or_kernel_fault("#MF x87 floating-point", &mut stack_frame, None, -8);
+}
+
+extern "x86-interrupt" fn alignment_check_handler(
+    mut stack_frame: InterruptStackFrame,
+    error_code: u64,
+) {
+    handle_user_or_kernel_fault(
+        "#AC alignment check",
+        &mut stack_frame,
+        Some(error_code),
+        -7,
+    );
+}
+
+extern "x86-interrupt" fn simd_floating_point_handler(mut stack_frame: InterruptStackFrame) {
+    handle_user_or_kernel_fault("#XM SIMD floating-point", &mut stack_frame, None, -8);
 }
 
 extern "x86-interrupt" fn breakpoint_handler(stack_frame: InterruptStackFrame) {

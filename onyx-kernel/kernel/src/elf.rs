@@ -74,13 +74,31 @@ pub fn parse(bytes: &[u8]) -> Result<ElfInfo, &'static str> {
     if phentsize < PHDR_SIZE && phnum > 0 {
         return Err("invalid ELF program header size");
     }
+    const MAX_PHDRS: usize = 64;
+    if phnum > MAX_PHDRS {
+        return Err("too many ELF program headers");
+    }
+    if phnum > 0 {
+        let table_bytes = phnum
+            .checked_mul(phentsize)
+            .ok_or("program header table size overflow")?;
+        if phoff > bytes.len() || table_bytes > bytes.len() - phoff {
+            return Err("truncated ELF program header table");
+        }
+    }
 
     let mut phdrs = Vec::with_capacity(phnum);
     for i in 0..phnum {
-        let off = phoff
-            .checked_add(i * phentsize)
+        let entry_off = i
+            .checked_mul(phentsize)
             .ok_or("program header offset overflow")?;
-        if off + PHDR_SIZE > bytes.len() {
+        let off = phoff
+            .checked_add(entry_off)
+            .ok_or("program header offset overflow")?;
+        let end = off
+            .checked_add(PHDR_SIZE)
+            .ok_or("program header end overflow")?;
+        if end > bytes.len() {
             return Err("truncated ELF program header table");
         }
         phdrs.push(ProgramHeader {

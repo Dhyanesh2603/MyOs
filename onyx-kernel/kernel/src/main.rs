@@ -33,7 +33,6 @@ use bootloader_api::{entry_point, BootInfo, BootloaderConfig};
 use core::panic::PanicInfo;
 use x86_64::VirtAddr;
 
-use crate::framebuffer::COLOR_ROSE;
 use crate::task::executor::Executor;
 use crate::task::Task;
 
@@ -134,8 +133,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    kprint_colored!(COLOR_ROSE, "\n[KERNEL PANIC] ");
-    kprintln!("{}", info);
-    serial_println!("\n[KERNEL PANIC] {}", info);
+    x86_64::instructions::interrupts::disable();
+    framebuffer::panic_print(info);
     hlt_loop();
 }

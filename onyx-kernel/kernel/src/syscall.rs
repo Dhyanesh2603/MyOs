@@ -62,8 +62,11 @@ pub fn invoke(num: u64, arg0: u64, arg1: u64) -> u64 {
 }
 
 fn read_user_str(addr: u64, len: u64, from_user: bool) -> Option<&'static str> {
-    if addr == 0 || len == 0 {
+    if len == 0 {
         return Some("");
+    }
+    if addr == 0 {
+        return None;
     }
     let capped = (len as usize).min(4096);
     if from_user && !usermode::is_valid_user_range(addr, capped as u64) {
@@ -112,6 +115,9 @@ fn dispatch_common(num: u64, arg0: u64, arg1: u64, from_user: bool) -> u64 {
             ticks
         }
         SYS_FILE_READ => {
+            if !from_user {
+                return u64::MAX;
+            }
             let path = match read_user_str(arg0, arg1, from_user) {
                 Some(p) if !p.is_empty() => p,
                 _ => return u64::MAX,

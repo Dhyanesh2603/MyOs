@@ -147,7 +147,16 @@ pub fn init() -> Option<NetInfo> {
     pci::config_write_u32(dev.bus, dev.device, dev.function, 0x04, cmd | 0x06);
 
     let bar0_raw = pci::config_read_u32(dev.bus, dev.device, dev.function, 0x10);
-    let bar0_phys = (bar0_raw & 0xFFFF_FFF0) as u64;
+    // Reject I/O-space BARs (bit 0 == 1).
+    if (bar0_raw & 0x1) != 0 {
+        return None;
+    }
+    let bar0_phys = if (bar0_raw & 0x6) == 0x4 {
+        let bar1_hi = pci::config_read_u32(dev.bus, dev.device, dev.function, 0x14) as u64;
+        (bar1_hi << 32) | ((bar0_raw & 0xFFFF_FFF0) as u64)
+    } else {
+        (bar0_raw & 0xFFFF_FFF0) as u64
+    };
     if bar0_phys == 0 {
         return None;
     }
@@ -157,6 +166,7 @@ pub fn init() -> Option<NetInfo> {
     }
 
     let mut tx = TX_DMA.lock();
+    tx.ring = TxRing([TxDesc::empty(); TX_DESC_COUNT]);
     let ring_virt = addr_of!(tx.ring) as u64;
     let ring_phys = memory::translate_addr(ring_virt)?;
 
@@ -165,7 +175,8 @@ pub fn init() -> Option<NetInfo> {
         let ctrl = mmio_read(REG_CTRL);
         mmio_write(REG_CTRL, ctrl | CTRL_SLU);
 
-        // Configure TX descriptor ring.
+        // Disable TX before reprogramming descriptor ring registers.
+        mmio_write(REG_TCTL, 0);
         mmio_write(REG_TDBAL, (ring_phys & 0xFFFF_FFFF) as u32);
         mmio_write(REG_TDBAH, (ring_phys >> 32) as u32);
         mmio_write(REG_TDLEN, (TX_DESC_COUNT * core::mem::size_of::<TxDesc>()) as u32);
@@ -230,7 +241,26 @@ pub fn send_arp_request(target_ip: [u8; 4]) -> Result<u64, &'static str> {
     let buf_phys = memory::translate_addr(buf_virt).ok_or("TX buffer physical translation failed")?;
 
     let idx = tx.tail % TX_DESC_COUNT;
+    let prev_idx = (idx + TX_DESC_COUNT - 1) % TX_DESC_COUNT;
     let next_idx = (idx + 1) % TX_DESC_COUNT;
+
+    // Ensure the previous descriptor completed before overwriting the shared TX buffer.
+    unsafe {
+        let prev_status = addr_of!(tx.ring.0[prev_idx].status);
+        let curr_status = addr_of!(tx.ring.0[idx].status);
+        let mut ready = false;
+        for _ in 0..500_000 {
+            if (read_volatile(prev_status) & TX_STATUS_DD) != 0
+                && (read_volatile(curr_status) & TX_STATUS_DD) != 0
+            {
+                ready = true;
+                break;
+            }
+        }
+        if !ready {
+            return Err("E1000 TX buffer busy");
+        }
+    }
 
     tx.buf.0[..42].copy_from_slice(&frame);
 
@@ -249,8 +279,9 @@ pub fn send_arp_request(target_ip: [u8; 4]) -> Result<u64, &'static str> {
         mmio_write(REG_TDT, next_idx as u32);
 
         let mut completed = false;
+        let status_ptr = addr_of!((*desc_ptr).status);
         for _ in 0..500_000 {
-            if (read_volatile(&(*desc_ptr).status) & TX_STATUS_DD) != 0 {
+            if (read_volatile(status_ptr) & TX_STATUS_DD) != 0 {
                 completed = true;
                 break;
             }

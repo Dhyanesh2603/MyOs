@@ -116,8 +116,15 @@ pub fn read_datetime() -> DateTime {
         year = bcd_to_bin(year);
     }
 
-    if !is_24h && (hour & 0x80) != 0 {
-        hour = ((hour & 0x7F) + 12) % 24;
+    if !is_24h {
+        let pm = (hour & 0x80) != 0;
+        let h = hour & 0x7F;
+        hour = match (pm, h) {
+            (false, 12) => 0,
+            (false, v) => v,
+            (true, 12) => 12,
+            (true, v) => v.saturating_add(12) % 24,
+        };
     }
 
     DateTime {
