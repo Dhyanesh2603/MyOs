@@ -45,6 +45,7 @@ export const FancyZonesOverlay: React.FC = () => {
         <div className="relative my-4 flex-1 grid grid-cols-2 grid-rows-2 gap-4">
           {/* Top-Left Quadrant */}
           <div
+            data-fancy-zone="top-left"
             onPointerEnter={() => setActiveZone('top-left')}
             onPointerLeave={() => setActiveZone(null)}
             onPointerUp={() => handleDropInZone('top-left')}
@@ -62,6 +63,7 @@ export const FancyZonesOverlay: React.FC = () => {
 
           {/* Top-Right Quadrant */}
           <div
+            data-fancy-zone="top-right"
             onPointerEnter={() => setActiveZone('top-right')}
             onPointerLeave={() => setActiveZone(null)}
             onPointerUp={() => handleDropInZone('top-right')}
@@ -79,6 +81,7 @@ export const FancyZonesOverlay: React.FC = () => {
 
           {/* Bottom-Left Quadrant */}
           <div
+            data-fancy-zone="bottom-left"
             onPointerEnter={() => setActiveZone('bottom-left')}
             onPointerLeave={() => setActiveZone(null)}
             onPointerUp={() => handleDropInZone('bottom-left')}
@@ -96,6 +99,7 @@ export const FancyZonesOverlay: React.FC = () => {
 
           {/* Bottom-Right Quadrant */}
           <div
+            data-fancy-zone="bottom-right"
             onPointerEnter={() => setActiveZone('bottom-right')}
             onPointerLeave={() => setActiveZone(null)}
             onPointerUp={() => handleDropInZone('bottom-right')}
@@ -113,6 +117,7 @@ export const FancyZonesOverlay: React.FC = () => {
 
           {/* Floating Center Stage Zone Target in Middle */}
           <div
+            data-fancy-zone="center-focus"
             onPointerEnter={() => setActiveZone('center-focus')}
             onPointerLeave={() => setActiveZone(null)}
             onPointerUp={() => handleDropInZone('center-focus')}
@@ -132,6 +137,7 @@ export const FancyZonesOverlay: React.FC = () => {
         {/* Bottom Quick Switch Row: 50/50 Split Snap */}
         <div className="grid grid-cols-2 gap-4">
           <button
+            data-fancy-zone="left-half"
             onPointerEnter={() => setActiveZone('left-half')}
             onPointerLeave={() => setActiveZone(null)}
             onPointerUp={() => handleDropInZone('left-half')}
@@ -145,6 +151,7 @@ export const FancyZonesOverlay: React.FC = () => {
           </button>
 
           <button
+            data-fancy-zone="right-half"
             onPointerEnter={() => setActiveZone('right-half')}
             onPointerLeave={() => setActiveZone(null)}
             onPointerUp={() => handleDropInZone('right-half')}

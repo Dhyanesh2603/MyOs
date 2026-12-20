@@ -92,6 +92,14 @@ export const Flow2048App: React.FC<AppProps> = () => {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const cleanTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (cleanTimeoutRef.current) {
+        clearTimeout(cleanTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const move = useCallback(
     (direction: 'left' | 'right' | 'up' | 'down') => {
       if (gameOver) return;

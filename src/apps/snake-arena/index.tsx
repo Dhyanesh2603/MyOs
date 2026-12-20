@@ -22,10 +22,25 @@ interface Point {
   y: number;
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
 function playTone(freq: number, type: OscillatorType = 'sine', duration = 0.08, volume = 0.15) {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -369,15 +384,22 @@ export const SnakeArenaApp: React.FC<AppProps> = () => {
             });
           }
 
+          let winnerText: string;
+          let nextScoreP1 = scoreP1;
+          let nextScoreP2 = scoreP2;
+
           if (p1Dead && p2Dead) {
-            setRoundWinner('Draw / Mutual Collision!');
+            winnerText = 'Draw / Mutual Collision!';
           } else if (p1Dead) {
-            setRoundWinner(mode === 'ai' ? 'Cyber Bot Wins Round!' : 'Player 2 (Amber) Wins Round!');
-            setScoreP2((p) => p + 1);
+            winnerText = mode === 'ai' ? 'Cyber Bot Wins Round!' : 'Player 2 (Amber) Wins Round!';
+            nextScoreP2 = scoreP2 + 1;
+            setScoreP2(nextScoreP2);
           } else {
-            setRoundWinner('Player 1 (Cyan) Wins Round!');
-            setScoreP1((p) => p + 1);
+            winnerText = 'Player 1 (Cyan) Wins Round!';
+            nextScoreP1 = scoreP1 + 1;
+            setScoreP1(nextScoreP1);
           }
+          setRoundWinner(winnerText);
 
           if (mode === 'airbridge' && isHost && channelRef.current) {
             channelRef.current.postMessage({
@@ -385,9 +407,9 @@ export const SnakeArenaApp: React.FC<AppProps> = () => {
               p1: s.p1,
               p2: s.p2,
               food: s.food,
-              scoreP1,
-              scoreP2,
-              winner: roundWinner,
+              scoreP1: nextScoreP1,
+              scoreP2: nextScoreP2,
+              winner: winnerText,
             });
           }
           return;
