@@ -4,9 +4,12 @@ use alloc::vec::Vec;
 use conquer_once::spin::Lazy;
 use spin::Mutex;
 
+use crate::elf;
+
 #[derive(Clone, Debug)]
 pub enum FsNode {
     File(String),
+    Binary(Vec<u8>),
     Dir(BTreeMap<String, FsNode>),
 }
 
@@ -18,6 +21,7 @@ impl FsNode {
     pub fn size(&self) -> usize {
         match self {
             FsNode::File(content) => content.len(),
+            FsNode::Binary(bytes) => bytes.len(),
             FsNode::Dir(entries) => entries.len(),
         }
     }
@@ -42,16 +46,19 @@ impl RamFs {
 
         let _ = fs.write_abs(
             "/etc/os-release",
-            "NAME=\"Onyx Kernel\"\nVERSION=\"0.2.0\"\nARCH=\"x86_64\"\nMODE=\"Ring-0 #![no_std] Rust\"\n",
+            "NAME=\"Onyx Kernel\"\nVERSION=\"0.3.0\"\nARCH=\"x86_64\"\nMODE=\"Ring-0 + Ring-3 #![no_std] Rust\"\n",
         );
         let _ = fs.write_abs(
             "/etc/motd",
-            "Welcome to Onyx Kernel v0.2.0 (bare-metal x86_64).\nType 'help' for built-in commands or 'ktest' to run self-tests.\n",
+            "Welcome to Onyx Kernel v0.3.0 (Ring-0 + Ring-3 ELF64 + Persistent OnyxFS).\nType 'help' for commands, 'ktest' for 10 self-tests, or 'exec /bin/hello.elf'.\n",
         );
         let _ = fs.write_abs(
             "/home/readme.txt",
-            "Onyx Kernel RamFS\n-----------------\nThis is a real in-memory hierarchical VFS backed by the\n2 MiB kernel heap allocator (linked_list_allocator).\n\nTry:\n  neofetch\n  ktest\n  lspci\n  syscall\n  ls /\n  cat /etc/os-release\n  write /tmp/hello.txt Hello from Ring 0!\n  hexdump /tmp/hello.txt\n",
+            "Onyx Kernel v0.3.0\n------------------\nIn-memory RamFS + persistent ATA OnyxFS disk filesystem.\n\nTry:\n  ktest\n  elfinfo /bin/hello.elf\n  exec /bin/hello.elf\n  exec /bin/fault.elf\n  diskinfo\n  diskformat\n  diskwrite boot.log Persisted!\n  diskcat boot.log\n",
         );
+
+        let _ = fs.write_bytes_abs("/bin/hello.elf", elf::build_hello_elf());
+        let _ = fs.write_bytes_abs("/bin/fault.elf", elf::build_fault_elf());
 
         fs
     }
@@ -93,7 +100,7 @@ impl RamFs {
         for part in parts {
             match current {
                 FsNode::Dir(map) => current = map.get(part)?,
-                FsNode::File(_) => return None,
+                FsNode::File(_) | FsNode::Binary(_) => return None,
             }
         }
         Some(current)
@@ -104,12 +111,12 @@ impl RamFs {
         for part in parts {
             match current {
                 FsNode::Dir(map) => current = map.get_mut(part)?,
-                FsNode::File(_) => return None,
+                FsNode::File(_) | FsNode::Binary(_) => return None,
             }
         }
         match current {
             FsNode::Dir(map) => Some(map),
-            FsNode::File(_) => None,
+            FsNode::File(_) | FsNode::Binary(_) => None,
         }
     }
 
@@ -141,6 +148,20 @@ impl RamFs {
         Ok(())
     }
 
+    fn write_bytes_abs(&mut self, path: &str, data: Vec<u8>) -> Result<(), &'static str> {
+        let parts = self.resolve_parts(path);
+        if parts.is_empty() {
+            return Err("invalid file path");
+        }
+        let (name, parent) = parts.split_last().ok_or("invalid path")?;
+        let dir = self.get_dir_mut(parent).ok_or("parent directory not found")?;
+        if let Some(FsNode::Dir(_)) = dir.get(name) {
+            return Err("path is a directory");
+        }
+        dir.insert(name.clone(), FsNode::Binary(data));
+        Ok(())
+    }
+
     pub fn cd(&mut self, path: &str) -> Result<String, &'static str> {
         let parts = self.resolve_parts(path);
         match self.get_node(&parts) {
@@ -148,7 +169,7 @@ impl RamFs {
                 self.cwd = parts;
                 Ok(self.pwd())
             }
-            Some(FsNode::File(_)) => Err("not a directory"),
+            Some(FsNode::File(_)) | Some(FsNode::Binary(_)) => Err("not a directory"),
             None => Err("no such file or directory"),
         }
     }
@@ -166,9 +187,9 @@ impl RamFs {
                 }
                 Ok(entries)
             }
-            Some(FsNode::File(content)) => {
+            Some(node) => {
                 let name = parts.last().cloned().unwrap_or_else(|| String::from("file"));
-                Ok(alloc::vec![(name, false, content.len())])
+                Ok(alloc::vec![(name, false, node.size())])
             }
             None => Err("no such file or directory"),
         }
@@ -178,6 +199,17 @@ impl RamFs {
         let parts = self.resolve_parts(path);
         match self.get_node(&parts) {
             Some(FsNode::File(content)) => Ok(content.clone()),
+            Some(FsNode::Binary(_)) => Err("binary file (use hexdump or elfinfo)"),
+            Some(FsNode::Dir(_)) => Err("is a directory"),
+            None => Err("no such file or directory"),
+        }
+    }
+
+    pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, &'static str> {
+        let parts = self.resolve_parts(path);
+        match self.get_node(&parts) {
+            Some(FsNode::File(content)) => Ok(content.as_bytes().to_vec()),
+            Some(FsNode::Binary(bytes)) => Ok(bytes.clone()),
             Some(FsNode::Dir(_)) => Err("is a directory"),
             None => Err("no such file or directory"),
         }
@@ -243,6 +275,10 @@ pub fn ls(path: Option<&str>) -> Result<Vec<(String, bool, usize)>, &'static str
 
 pub fn cat(path: &str) -> Result<String, &'static str> {
     VFS.lock().cat(path)
+}
+
+pub fn read_bytes(path: &str) -> Result<Vec<u8>, &'static str> {
+    VFS.lock().read_bytes(path)
 }
 
 pub fn touch(path: &str) -> Result<(), &'static str> {
