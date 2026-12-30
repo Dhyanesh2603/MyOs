@@ -908,6 +908,46 @@ export const IosLaunchpadIcon: React.FC<IosIconProps> = ({ className = 'w-full h
   </IconWrapper>
 );
 
+// ─── 25. Kernel VM (Bare-Metal x86_64 Hypervisor) ────────────────────────────
+export const IosKernelVmIcon: React.FC<IosIconProps> = ({ className = 'w-full h-full', size }) => (
+  <IconWrapper
+    vibrantBg="bg-gradient-to-b from-[#10b981] via-[#059669] to-[#065f46]"
+    pastelBg="bg-gradient-to-b from-[#d1fae5] to-[#a7f3d0]"
+    neonColor="#10b981"
+    className={className}
+    size={size}
+    mono={
+      <svg viewBox="0 0 100 100" className="h-full w-full" fill="none" stroke="currentColor">
+        <rect x="24" y="24" width="52" height="52" rx="10" strokeWidth="2.5" />
+        <rect x="37" y="37" width="26" height="26" rx="4" strokeWidth="2" />
+        {[34, 50, 66].map((p) => (
+          <React.Fragment key={p}>
+            <line x1={p} y1="12" x2={p} y2="24" strokeWidth="2.5" strokeLinecap="round" />
+            <line x1={p} y1="76" x2={p} y2="88" strokeWidth="2.5" strokeLinecap="round" />
+            <line x1="12" y1={p} x2="24" y2={p} strokeWidth="2.5" strokeLinecap="round" />
+            <line x1="76" y1={p} x2="88" y2={p} strokeWidth="2.5" strokeLinecap="round" />
+          </React.Fragment>
+        ))}
+        <circle cx="50" cy="50" r="4" fill="#ffffff" stroke="none" />
+      </svg>
+    }
+  >
+    <svg viewBox="0 0 100 100" className="h-full w-full drop-shadow-md" fill="none">
+      <rect x="24" y="24" width="52" height="52" rx="10" fill="#064e3b" stroke="#6ee7b7" strokeWidth="2.5" />
+      <rect x="36" y="36" width="28" height="28" rx="5" fill="#10b981" />
+      {[34, 50, 66].map((p) => (
+        <React.Fragment key={p}>
+          <line x1={p} y1="12" x2={p} y2="24" stroke="#a7f3d0" strokeWidth="3" strokeLinecap="round" />
+          <line x1={p} y1="76" x2={p} y2="88" stroke="#a7f3d0" strokeWidth="3" strokeLinecap="round" />
+          <line x1="12" y1={p} x2="24" y2={p} stroke="#a7f3d0" strokeWidth="3" strokeLinecap="round" />
+          <line x1="76" y1={p} x2="88" y2={p} stroke="#a7f3d0" strokeWidth="3" strokeLinecap="round" />
+        </React.Fragment>
+      ))}
+      <circle cx="50" cy="50" r="5" fill="#ffffff" />
+    </svg>
+  </IconWrapper>
+);
+
 export const IOS_APP_ICONS: Record<string, React.FC<IosIconProps>> = {
   browser: IosSafariIcon,
   'file-explorer': IosFilesIcon,
@@ -932,6 +972,7 @@ export const IOS_APP_ICONS: Record<string, React.FC<IosIconProps>> = {
   'snake-arena': IosSnakeArenaIcon,
   'connect-four': IosConnectFourIcon,
   'personal-os': IosPersonalOsIcon,
+  'kernel-vm': IosKernelVmIcon,
   launchpad: IosLaunchpadIcon,
 };
 

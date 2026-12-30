@@ -1,6 +1,10 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type http from 'node:http';
 
 function parseIpv6Hextets(addr: string): number[] | null {
   let clean = addr;
@@ -431,9 +435,250 @@ function flowOsBrowserProxyPlugin(): Plugin {
   };
 }
 
+function toWslPath(winPath: string): string {
+  const resolved = path.resolve(winPath);
+  if (/^[A-Za-z]:\\/.test(resolved)) {
+    const drive = resolved[0].toLowerCase();
+    return `/mnt/${drive}${resolved.slice(2).replace(/\\/g, '/')}`;
+  }
+  return resolved.replace(/\\/g, '/');
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size <= 65536) chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve(text ? (JSON.parse(text) as Record<string, unknown>) : {});
+      } catch {
+        resolve({});
+      }
+    });
+    req.on('error', () => resolve({}));
+  });
+}
+
+function onyxKernelVmBridgePlugin(): Plugin {
+  let vmProc: ChildProcessWithoutNullStreams | null = null;
+  let vmMode: 'bios' | 'uefi' | 'gui-bios' | 'gui-uefi' = 'bios';
+  let startedAt: number | null = null;
+  let outputRing = '';
+  const MAX_RING = 65536;
+  const sseClients = new Set<http.ServerResponse>();
+
+  const projectRoot = fileURLToPath(new URL('.', import.meta.url));
+  const distDir = path.join(projectRoot, 'onyx-kernel', 'dist');
+  const biosImg = path.join(distDir, 'onyx-bios.img');
+  const uefiImg = path.join(distDir, 'onyx-uefi.img');
+  const dataImg = path.join(distDir, 'onyx-data.img');
+
+  const getStatus = () => ({
+    running: vmProc !== null && vmProc.exitCode === null && !vmProc.killed,
+    mode: vmMode,
+    pid: vmProc?.pid ?? null,
+    startedAt,
+    uptimeSec: startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0,
+    images: {
+      bios: fs.existsSync(biosImg),
+      uefi: fs.existsSync(uefiImg),
+      data: fs.existsSync(dataImg),
+    },
+  });
+
+  const broadcast = (payload: unknown) => {
+    const msg = `data: ${JSON.stringify(payload)}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(msg);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+
+  const appendOutput = (text: string) => {
+    outputRing += text;
+    if (outputRing.length > MAX_RING) {
+      outputRing = outputRing.slice(outputRing.length - MAX_RING);
+    }
+    broadcast({ type: 'chunk', text });
+  };
+
+  const stopVm = () => {
+    if (vmProc) {
+      const proc = vmProc;
+      vmProc = null;
+      startedAt = null;
+      try {
+        proc.stdin.write('\x03\nshutdown\n');
+      } catch {}
+      setTimeout(() => {
+        try {
+          if (proc.exitCode === null && !proc.killed) {
+            proc.kill();
+          }
+        } catch {}
+      }, 600);
+      broadcast({ type: 'status', status: getStatus() });
+    }
+  };
+
+  const startVm = (mode: 'bios' | 'uefi' | 'gui-bios' | 'gui-uefi') => {
+    stopVm();
+
+    const useUefi = mode === 'uefi' || mode === 'gui-uefi';
+    const useGui = mode === 'gui-bios' || mode === 'gui-uefi';
+    const bootImg = useUefi ? uefiImg : biosImg;
+    if (!fs.existsSync(bootImg)) {
+      throw new Error(`Missing disk image: ${path.basename(bootImg)}. Build onyx-kernel first.`);
+    }
+
+    if (!fs.existsSync(dataImg)) {
+      fs.mkdirSync(distDir, { recursive: true });
+      const fd = fs.openSync(dataImg, 'w');
+      fs.ftruncateSync(fd, 16 * 1024 * 1024);
+      fs.closeSync(fd);
+    }
+
+    const args = ['-d', 'Ubuntu-22.04', '--', 'qemu-system-x86_64'];
+    if (useUefi) {
+      args.push('-bios', '/usr/share/ovmf/OVMF.fd');
+    }
+    args.push(
+      '-drive', `format=raw,file=${toWslPath(bootImg)},index=0,media=disk`,
+      '-drive', `format=raw,file=${toWslPath(dataImg)},index=1,media=disk`,
+      '-netdev', 'user,id=net0',
+      '-device', 'e1000,netdev=net0',
+      '-display', useGui ? 'gtk' : 'none',
+      '-serial', 'stdio',
+      '-no-reboot',
+      '-m', '256M',
+    );
+
+    vmMode = mode;
+    outputRing = '';
+    startedAt = Date.now();
+    const child = spawn('wsl', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    vmProc = child;
+
+    broadcast({ type: 'reset', status: getStatus() });
+    appendOutput(`[hypervisor] Booting Onyx Kernel v2.0.0 (${mode.toUpperCase()}) in QEMU x86_64...\r\n`);
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      appendOutput(chunk.toString('utf8'));
+    });
+
+    child.stderr.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf8');
+      if (text.trim().length > 0) {
+        appendOutput(text);
+      }
+    });
+
+    child.on('exit', (code, signal) => {
+      if (vmProc === child) {
+        vmProc = null;
+        startedAt = null;
+        appendOutput(`\r\n[hypervisor] QEMU exited (code=${code ?? 'null'}, signal=${signal ?? 'none'}).\r\n`);
+        broadcast({ type: 'status', status: getStatus() });
+      }
+    });
+
+    child.on('error', (err) => {
+      appendOutput(`\r\n[hypervisor] Spawn error: ${err.message}\r\n`);
+      if (vmProc === child) {
+        vmProc = null;
+        startedAt = null;
+        broadcast({ type: 'status', status: getStatus() });
+      }
+    });
+  };
+
+  return {
+    name: 'onyx-kernel-vm-bridge',
+    configureServer(server) {
+      server.httpServer?.on('close', () => stopVm());
+
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url || !req.url.startsWith('/api/kernel/')) return next();
+        const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost:3000'}`);
+
+        if (urlObj.pathname === '/api/kernel/status' && req.method === 'GET') {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify(getStatus()));
+          return;
+        }
+
+        if (urlObj.pathname === '/api/kernel/stream' && req.method === 'GET') {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+          });
+          res.flushHeaders?.();
+          sseClients.add(res);
+          res.write(`data: ${JSON.stringify({ type: 'init', status: getStatus(), history: outputRing })}\n\n`);
+          req.on('close', () => {
+            sseClients.delete(res);
+          });
+          return;
+        }
+
+        if (urlObj.pathname === '/api/kernel/start' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const rawMode = String(body.mode || 'bios');
+          const mode: 'bios' | 'uefi' | 'gui-bios' | 'gui-uefi' =
+            rawMode === 'uefi' || rawMode === 'gui-bios' || rawMode === 'gui-uefi' ? rawMode : 'bios';
+          try {
+            startVm(mode);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, status: getStatus() }));
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: err?.message || 'Failed to launch QEMU' }));
+          }
+          return;
+        }
+
+        if (urlObj.pathname === '/api/kernel/input' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const data = typeof body.data === 'string' ? body.data : '';
+          if (!vmProc || vmProc.exitCode !== null || vmProc.killed) {
+            res.writeHead(409, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Kernel VM is not running' }));
+            return;
+          }
+          if (data.length > 0) {
+            vmProc.stdin.write(data);
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true }));
+          return;
+        }
+
+        if (urlObj.pathname === '/api/kernel/stop' && req.method === 'POST') {
+          stopVm();
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, status: getStatus() }));
+          return;
+        }
+
+        next();
+      });
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react(), flowOsBrowserProxyPlugin()],
+  plugins: [react(), flowOsBrowserProxyPlugin(), onyxKernelVmBridgePlugin()],
   resolve: {
     alias: {
       '@core': fileURLToPath(new URL('./src/core', import.meta.url)),

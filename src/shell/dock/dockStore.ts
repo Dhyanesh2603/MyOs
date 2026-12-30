@@ -21,6 +21,7 @@ const DOCK_PINNED_KEY = 'onyx_dock_pinned_v1';
 
 const DEFAULT_PINNED_APPS = [
   'personal-os',
+  'kernel-vm',
   'browser',
   'file-explorer',
   'code-editor',

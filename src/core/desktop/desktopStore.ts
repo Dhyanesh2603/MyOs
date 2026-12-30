@@ -32,6 +32,7 @@ export const INITIAL_DEFAULT_APPS: DesktopShortcut[] = [
   { id: 'app-notes', name: 'Notes', type: 'app', target: 'notes' },
   { id: 'app-personal-os', name: 'Personal OS', type: 'app', target: 'personal-os' },
   { id: 'app-terminal', name: 'Terminal', type: 'app', target: 'terminal' },
+  { id: 'app-kernel-vm', name: 'Kernel VM', type: 'app', target: 'kernel-vm' },
 ];
 
 export function snapToGrid(rawX: number, rawY: number): IconPosition {
@@ -114,6 +115,10 @@ function loadSavedShortcuts(): DesktopShortcut[] {
         const hasPersonalOs = parsed.some((s) => s.target === 'personal-os' || s.id === 'app-personal-os');
         if (!hasPersonalOs) {
           parsed.splice(4, 0, { id: 'app-personal-os', name: 'Personal OS', type: 'app', target: 'personal-os' });
+        }
+        const hasKernelVm = parsed.some((s) => s.target === 'kernel-vm' || s.id === 'app-kernel-vm');
+        if (!hasKernelVm) {
+          parsed.push({ id: 'app-kernel-vm', name: 'Kernel VM', type: 'app', target: 'kernel-vm' });
         }
         return parsed;
       }
