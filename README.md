@@ -1,48 +1,40 @@
-# Onyx OS Monorepo (`MyOs`)
+# MyOs (Onyx OS Monorepo)
 
-This repository houses **two** complete, complementary operating system projects:
+Monorepo containing two operating system projects:
 
-1. **Onyx OS Web Desktop (`src/`)** — A polished, hardware-accelerated browser desktop OS built with React 19, TypeScript, Tailwind CSS, Framer Motion, Web Audio API, and IndexedDB.
-   - **Live Deployment:** [https://os-onyx.vercel.app](https://os-onyx.vercel.app)
-2. **Onyx Kernel (`onyx-kernel/`, v1.0.0)** — A real bare-metal `#![no_std]`, `#![no_main]` **x86_64 operating system kernel written from scratch in Rust**, featuring Ring-3 (`CPL=3`) ELF64 usermode, hardware fault isolation, an ATA PIO disk driver with persistent `OnyxFS`, a unified VFS (`/`, `/disk`, `/proc`), an Intel E1000 Gigabit Ethernet NIC driver with real DMA ARP TX, named IPC pipes, a 10-syscall `int 0x80` ABI, and a piped/redirectable shell.
-   - **Release Tag:** `onyx-kernel-v1.0.0` · **14/14 `ktest` PASSED** · **BIOS & UEFI/OVMF Verified in QEMU**
+1. **Onyx Kernel (`onyx-kernel/`, v1.0.0)** — Bare-metal `#![no_std]`, `#![no_main]` `x86_64` operating system kernel written in Rust. Release tag: `onyx-kernel-v1.0.0` (14/14 `ktest` passing, verified in QEMU under BIOS and UEFI/OVMF).
+2. **Onyx OS Web Desktop (`src/`)** — Browser desktop environment built with React 19, TypeScript, Tailwind CSS, Framer Motion, Web Audio API, and IndexedDB. Live deployment: [https://os-onyx.vercel.app](https://os-onyx.vercel.app).
 
-- **Repository:** [https://github.com/Dhyanesh2603/MyOs](https://github.com/Dhyanesh2603/MyOs)
+## Onyx Kernel (`onyx-kernel/`)
 
----
+See [`onyx-kernel/README.md`](onyx-kernel/README.md) for architecture diagrams, module inventory, and shell command references.
 
-## Project 1: Onyx Kernel (`onyx-kernel/`, v1.0.0)
+### Subsystems
+- **Boot**: BIOS (SeaBIOS) and UEFI (OVMF) raw bootable disk images via `bootloader_api` v0.11.
+- **CPU & Interrupts**: GDT + TSS (`IST0` 20 KiB double-fault stack, `RSP0` 20 KiB Ring-0 syscall stack), IDT, dual 8259 PIC (`IRQ32` timer, `IRQ33` PS/2 keyboard, `IRQ36` COM1 serial).
+- **Ring-3 Usermode & ELF64**: `USER_ACCESSIBLE` PML4[64] arena (`0x0000_2000_0000_0000`), `iretq` launcher, 10-syscall `int 0x80` ABI, `#GP`/`#PF`/`#UD` fault isolation, and 4 embedded ELF64 binaries (`/bin/hello.elf`, `/bin/fault.elf`, `/bin/bench.elf`, `/bin/disktest.elf`).
+- **Storage & VFS**: Primary Slave ATA PIO driver (`0x1F0`/`0x3F6`), persistent `OnyxFS` (`ONYXFS01`, 32 slots x 4 KiB), RamFS with binary nodes, and dynamic `/proc/*` telemetry.
+- **Networking & IPC**: Intel E1000 (`8086:100e`) uncached PCI MMIO driver with DMA TX descriptor ring transmitting 42-byte Ethernet ARP requests, named FIFO IPC pipes, and `dmesg` ring-buffer logs.
+- **Console & Shell**: Linear framebuffer with pinned zero-alloc status bar, PS/2 + COM1 serial input, `Tab` autocomplete, `Ctrl+C`/`Ctrl+L`, history, `;` chaining, `| grep/head/wc` pipes, `>`/`>>` redirection, `$VAR` expansion, and `sh /etc/init.sh` scripting.
 
-See [`onyx-kernel/README.md`](onyx-kernel/README.md) for full architecture diagrams, module inventory, and command references.
-
-### Key Capabilities
-- **Bootloaders**: Both **BIOS (SeaBIOS)** and **UEFI (OVMF)** raw bootable disk images via `bootloader_api` v0.11
-- **CPU & Protection**: GDT + TSS (`IST0` 20 KiB double-fault stack, `RSP0` 20 KiB Ring-0 syscall stack), IDT, dual 8259 PIC (`IRQ32` timer, `IRQ33` PS/2 keyboard, `IRQ36` COM1 serial)
-- **Ring-3 (`CPL=3`) Usermode & ELF64**: Dynamic `USER_ACCESSIBLE` PML4[64] arena (`0x0000_2000_0000_0000`), `iretq` launcher, 10-syscall `int 0x80` ABI, `#GP`/`#PF`/`#UD` fault isolation, and 4 embedded ELF64 binaries (`/bin/hello.elf`, `/bin/fault.elf`, `/bin/bench.elf`, `/bin/disktest.elf`)
-- **Storage & Unified VFS**: Primary Slave ATA PIO driver (`0x1F0`/`0x3F6`), persistent `OnyxFS` (`ONYXFS01`, 32 slots × 4 KiB), RamFS with binary nodes, and dynamic `/proc/*` live telemetry
-- **Networking & IPC**: Intel E1000 (`8086:100e`) uncached PCI MMIO driver with DMA TX descriptor ring transmitting real 42-byte Ethernet ARP requests, plus named FIFO IPC pipes and `dmesg` ring-buffer logs
-- **Console & Interactive Shell**: Linear framebuffer with pinned zero-alloc top status bar, unified PS/2 + COM1 serial input, `Tab` command autocomplete, `Ctrl+C` / `Ctrl+L`, arrow-key history, `;` chaining, `| grep/head/wc` pipes, `>`/`>>` redirection, `$VAR` expansion, and `sh /etc/init.sh` scripting
-
-### Build & Verify Onyx Kernel
+### Build & Verify
 
 ```powershell
-# Build bare-metal kernel ELF + BIOS/UEFI/Data disk images
+# Build bare-metal kernel ELF and BIOS/UEFI/Data disk images
 cd onyx-kernel\builder
 cargo run --release
 
-# Run the automated 3-boot QEMU verification suite (BIOS + Cold Reboot + UEFI/OVMF)
+# Run automated 3-boot QEMU verification suite (BIOS + Cold Reboot + UEFI/OVMF)
 python ..\scripts\verify_qemu.py
 ```
 
----
-
-## Project 2: Onyx OS Web Desktop (`src/`)
+## Onyx OS Web Desktop (`src/`)
 
 ```text
 +-----------------------------------------------------------------------+
 |                            Onyx UI Shell                              |
 |  Top Capsules | Launchpad | Desktop Grid | Dock | Control Center      |
-|  Actionable Spotlight (Ctrl+K) | Copilot (Ctrl+J) | Shortcuts (Ctrl+/)|
+|  Spotlight (Ctrl+K) | Copilot (Ctrl+J) | Shortcuts (Ctrl+/)           |
 +-----------------------------------+-----------------------------------+
                                     |
 +-----------------------------------v-----------------------------------+
@@ -52,47 +44,40 @@ python ..\scripts\verify_qemu.py
 +-----------------------------------------------------------------------+
 ```
 
-### Highlights
-- **Appearance & Icon Packs**: Obsidian Dark Mode, polished Daylight Light Mode across shell chrome and guest apps, and multi-theme icon packs with **Monochrome (Nothing OS)** as the primary default.
-- **Desktop Grid & Anti-Overlap Physics**: Strict `92×96` snap grid with live spring hover rearrangement so icons never overlap, plus Launchpad drag-and-drop pinning.
-- **Window Compositor & Session Persistence**: 120 FPS floating window manager with Aero Snap, FancyZones, Mission Control, `ErrorBoundary` isolation, and automatic `localStorage` session restore on reload (`onyx_session_v1`).
-- **Global Shortcuts (`Ctrl+/`)**: Searchable, categorized keyboard shortcut overlay.
-- **Actionable Spotlight (`Ctrl+K`)**: Quick-capture `todo:`, `note:`, and `timer <N>m` commands plus live search across Personal OS tasks and missions.
-- **Interactive Calendar Agenda**: Real month grid synced with Personal OS due dates, task completion toggles, and quick-add.
-- **Onyx Copilot (`Ctrl+J`)**: Floating glass drawer with optional BYOK AI settings (Local Smart, OpenAI-compatible, or Gemini) and real OS tool execution.
-- **Per-App Audio Mixer**: 5 independent channels (`master`, `music`, `ambient`, `sfx`, `games`) inside Control Center wired to Web Audio engines.
-- **Browser & Cross-App VFS**: Persistent tabs, bookmarks bar, and searchable history in Onyx Browser; right-click **Open With...** in File Explorer (including image loading into Onyx Paint).
-- **PWA Support**: Standalone installable web app manifest (`public/manifest.webmanifest`).
+### Core Features
+- **Window Compositor & Session Persistence**: Floating window manager with Aero Snap, FancyZones, Mission Control, `ErrorBoundary` isolation, and `localStorage` session restore (`onyx_session_v1`).
+- **Desktop & Shell**: `92x96` snap grid with anti-overlap rearrangement, Launchpad pinning, light/dark themes, icon packs, global shortcuts overlay (`Ctrl+/`), Spotlight (`Ctrl+K` with `todo:`, `note:`, `timer <N>m`), Copilot drawer (`Ctrl+J`, optional BYOK OpenAI-compatible or Gemini), and PWA manifest (`public/manifest.webmanifest`).
+- **VFS & Audio**: IndexedDB-backed POSIX VFS with W3C host folder mounting and cross-app Open With support; 5-channel Web Audio mixer (`master`, `music`, `ambient`, `sfx`, `games`).
 
-### Application Catalog
+### Built-in Applications
 
 | Application | App ID | Category | Description |
 | :--- | :--- | :--- | :--- |
-| **Personal OS** | `personal-os` | Productivity | Command hub with Momentum engine, Tasks & Todos tab, Missions, Projects, Git visualizer, DSA tracker, Academics, and Knowledge Graph. |
-| **Onyx Browser** | `browser` | Productivity | Multi-tab browser with persistent tabs, bookmarks bar, searchable history, and proxy/reader fallback. |
-| **Files** | `file-explorer` | System | POSIX file manager with Quick Look (`Spacebar`), W3C host folder mounting, and right-click **Open With...** menus. |
-| **Code Editor** | `code-editor` | Development | Monospaced editor with line gutter and sandboxed code runner. |
-| **Terminal** | `terminal` | Development | `onyxsh` Unix pipeline shell with pipes (`|`), filters, `tree`, and Tab autocomplete. |
-| **Settings** | `system-settings` | System | Appearance, Light/Dark themes, icon pack selector, desktop grid, typography, and accessibility. |
-| **Activity Monitor** | `task-manager` | System | Process telemetry, memory tracking, and task termination. |
-| **OnyxBoard** | `flowboard` | Productivity | Infinite vector whiteboard with sticky cards, shapes, bezier connectors, and freehand pen. |
-| **Notes** | `notes` | Productivity | Markdown notebook with tags and live preview. |
-| **Onyx Paint** | `paint` | Media | Full-page drawing studio with precision cursor tracking, flood fill, shapes, and VFS image loading. |
-| **OnyxShot** | `flowshot` | Utilities | Screen capture and annotation studio. |
-| **OnyxCam** | `flowcam` | Media | Webcam booth with live canvas shaders. |
-| **Onyx Tape** | `flowtape` | Media | Dual-reel cassette recorder with ballistic VU meters and WebM export. |
-| **Pocket Synth** | `synth` | Media | 2-octave polyphonic synth, 16-step sequencer, and CRT oscilloscope. |
-| **Music Player** | `music` | Media | Procedural synth compositions with 60 FPS FFT visualizer. |
-| **Gallery** | `gallery` | Media | Image browser with zoom, rotation, and slideshow mode. |
-| **Onyx 2048** | `retro-2048` | Games | 4×4 sliding puzzle with smooth spring tile animations and high-score persistence. |
-| **Onyx Sweeper** | `retro-sweeper` | Games | Classic Minesweeper with safe first clicks and flagging. |
-| **Onyx Pong** | `cyber-pong` | Games | 2-player local/AI/P2P arcade pong. |
-| **Onyx Snake Arena** | `snake-arena` | Games | 2-player Tron lightcycle snake grid battle. |
-| **Onyx Connect 4** | `connect-four` | Games | Gravity grid strategy game with Minimax AI bot and P2P sync. |
-| **Calculator** | `calculator` | Utilities | Arithmetic calculator with calculation tape. |
-| **App Store** | `app-store` | Utilities | Package manager and custom web-app creator. |
+| Personal OS | `personal-os` | Productivity | Tasks, missions, projects, Git visualizer, DSA tracker, academics, and knowledge graph. |
+| Onyx Browser | `browser` | Productivity | Multi-tab browser with persistent tabs, bookmarks, history, and reader fallback. |
+| Files | `file-explorer` | System | POSIX file manager with Quick Look (`Spacebar`), host folder mounting, and Open With menus. |
+| Code Editor | `code-editor` | Development | Monospaced editor with line gutter and sandboxed code runner. |
+| Terminal | `terminal` | Development | `onyxsh` shell with pipes (`|`), filters, `tree`, and Tab autocomplete. |
+| Settings | `system-settings` | System | Theme, icon pack, desktop grid, typography, and accessibility settings. |
+| Activity Monitor | `task-manager` | System | Process telemetry, memory tracking, and task termination. |
+| OnyxBoard | `flowboard` | Productivity | Infinite vector whiteboard with sticky cards, shapes, bezier connectors, and freehand pen. |
+| Notes | `notes` | Productivity | Markdown notebook with tags and live preview. |
+| Onyx Paint | `paint` | Media | Drawing canvas with flood fill, shapes, and VFS image loading. |
+| OnyxShot | `flowshot` | Utilities | Screen capture and annotation tool. |
+| OnyxCam | `flowcam` | Media | Webcam booth with live canvas shaders. |
+| Onyx Tape | `flowtape` | Media | Audio recorder with VU meters and WebM export. |
+| Pocket Synth | `synth` | Media | 2-octave polyphonic synth, 16-step sequencer, and oscilloscope. |
+| Music Player | `music` | Media | Procedural synth playback with FFT visualizer. |
+| Gallery | `gallery` | Media | Image browser with zoom, rotation, and slideshow. |
+| Onyx 2048 | `retro-2048` | Games | 4x4 sliding puzzle with high-score persistence. |
+| Onyx Sweeper | `retro-sweeper` | Games | Minesweeper with safe first clicks and flagging. |
+| Onyx Pong | `cyber-pong` | Games | 2-player local/AI/P2P pong. |
+| Onyx Snake Arena | `snake-arena` | Games | 2-player grid snake battle. |
+| Onyx Connect 4 | `connect-four` | Games | Strategy game with Minimax AI and P2P sync. |
+| Calculator | `calculator` | Utilities | Arithmetic calculator with tape. |
+| App Store | `app-store` | Utilities | Package manager and custom web-app creator. |
 
-### Run the Web Desktop Locally
+### Run Locally
 
 ```powershell
 npm install
