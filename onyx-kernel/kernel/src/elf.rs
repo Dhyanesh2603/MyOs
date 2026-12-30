@@ -297,3 +297,66 @@ pub fn build_disktest_elf() -> Vec<u8> {
     code.extend_from_slice(msg);
     build_user_elf(&code)
 }
+
+/// `/bin/netping.elf`: Ring-3 ELF64 binary sending a live ICMP ping to 10.0.2.2 via `SYS_NET_PING` (12).
+/// Exits with 0 if ICMP Echo Reply received, or 1 on timeout/error.
+pub fn build_netping_elf() -> Vec<u8> {
+    let ok_msg = b"Ring-3 netping: ICMP Echo Reply received from 10.0.2.2!\n";
+    let fail_msg = b"Ring-3 netping: ICMP ping failed!\n";
+
+    let ok_addr = USER_CODE_BASE + 0x100;
+    let fail_addr = USER_CODE_BASE + 0x160;
+
+    let mut code = Vec::new();
+    emit_mov_rbx_mbox(&mut code);
+    // SYS_NET_PING (num=12, arg0=0x0A00_0202 (10.0.2.2), arg1=seq 7)
+    emit_syscall(&mut code, 12, 0x0A00_0202, 7);
+    // mov rax, [rbx + 24]  (mbox.result)
+    code.extend_from_slice(&[0x48, 0x8B, 0x43, 0x18]);
+    // cmp rax, -1 (0xFFFFFFFFFFFFFFFF)
+    code.extend_from_slice(&[0x48, 0x83, 0xF8, 0xFF]);
+    // je fail_branch (patched below)
+    code.extend_from_slice(&[0x74, 0x00]);
+    let je_patch = code.len() - 1;
+
+    // Success branch: SYS_WRITE(ok_msg) + SYS_EXIT(0)
+    emit_syscall(&mut code, 1, ok_addr, ok_msg.len() as u32);
+    emit_syscall(&mut code, 0, 0, 0);
+
+    // Patch je offset to fail branch
+    let fail_start = code.len();
+    code[je_patch] = (fail_start - (je_patch + 1)) as u8;
+
+    // Fail branch: SYS_WRITE(fail_msg) + SYS_EXIT(1)
+    emit_syscall(&mut code, 1, fail_addr, fail_msg.len() as u32);
+    emit_syscall(&mut code, 0, 1, 0);
+    code.extend_from_slice(&[0xEB, 0xFE]);
+
+    assert!(code.len() <= 0x100);
+    code.resize(0x100, 0x90);
+    code.extend_from_slice(ok_msg);
+    code.resize(0x160, 0x00);
+    code.extend_from_slice(fail_msg);
+    build_user_elf(&code)
+}
+
+/// `/bin/sysprobe.elf`: Ring-3 ELF64 program exercising v2.0 syscalls (YIELD, PROC_COUNT, FB_INFO, SYSINFO).
+pub fn build_sysprobe_elf() -> Vec<u8> {
+    let msg = b"Ring-3 sysprobe: YIELD + PROC_COUNT + FB_INFO + SYSINFO OK!\n";
+    let msg_addr = USER_CODE_BASE + 0x100;
+
+    let mut code = Vec::new();
+    emit_mov_rbx_mbox(&mut code);
+    emit_syscall(&mut code, 11, 0, 0); // SYS_YIELD
+    emit_syscall(&mut code, 14, 0, 0); // SYS_PROC_COUNT
+    emit_syscall(&mut code, 15, 0, 0); // SYS_FB_INFO
+    emit_syscall(&mut code, 9, 0, 0);  // SYS_SYSINFO
+    emit_syscall(&mut code, 1, msg_addr, msg.len() as u32);
+    emit_syscall(&mut code, 0, 0, 0);
+    code.extend_from_slice(&[0xEB, 0xFE]);
+
+    assert!(code.len() <= 0x100);
+    code.resize(0x100, 0x90);
+    code.extend_from_slice(msg);
+    build_user_elf(&code)
+}

@@ -8,7 +8,10 @@ use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame, Pag
 use x86_64::PrivilegeLevel;
 
 use crate::framebuffer::COLOR_ROSE;
-use crate::{gdt, hlt_loop, kprint_colored, kprintln, process, serial, syscall, task, usermode};
+use crate::{
+    gdt, hlt_loop, kprint_colored, kprintln, mouse, process, scheduler, serial, syscall, task,
+    usermode,
+};
 
 pub const PIC_1_OFFSET: u8 = 32;
 pub const PIC_2_OFFSET: u8 = PIC_1_OFFSET + 8;
@@ -25,6 +28,7 @@ pub enum InterruptIndex {
     Timer = PIC_1_OFFSET,
     Keyboard = PIC_1_OFFSET + 1,
     Com1 = PIC_1_OFFSET + 4,
+    Mouse = PIC_2_OFFSET + 4,
 }
 
 impl InterruptIndex {
@@ -67,6 +71,7 @@ static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
     idt[InterruptIndex::Timer.as_u8()].set_handler_fn(timer_interrupt_handler);
     idt[InterruptIndex::Keyboard.as_u8()].set_handler_fn(keyboard_interrupt_handler);
     idt[InterruptIndex::Com1.as_u8()].set_handler_fn(com1_interrupt_handler);
+    idt[InterruptIndex::Mouse.as_u8()].set_handler_fn(mouse_interrupt_handler);
     idt
 });
 
@@ -78,8 +83,9 @@ pub fn init_pics() {
     unsafe {
         let mut pics = PICS.lock();
         pics.initialize();
-        // Explicitly unmask IRQ0 (timer), IRQ1 (PS/2 keyboard), and IRQ4 (COM1 serial).
-        pics.write_masks(0b1110_1100, 0b1111_1111);
+        // Master PIC: unmask IRQ0 (timer), IRQ1 (PS/2 keyboard), IRQ2 (slave cascade), IRQ4 (COM1).
+        // Slave PIC: unmask IRQ12 (bit 4, PS/2 mouse).
+        pics.write_masks(0b1110_1000, 0b1110_1111);
     }
 }
 
@@ -268,9 +274,22 @@ extern "x86-interrupt" fn timer_interrupt_handler(_stack_frame: InterruptStackFr
     TICKS.fetch_add(1, Ordering::Relaxed);
     IRQ_COUNT.fetch_add(1, Ordering::Relaxed);
     process::on_timer_tick();
+    scheduler::on_timer_tick();
     unsafe {
         PICS.lock()
             .notify_end_of_interrupt(InterruptIndex::Timer.as_u8());
+    }
+}
+
+extern "x86-interrupt" fn mouse_interrupt_handler(_stack_frame: InterruptStackFrame) {
+    IRQ_COUNT.fetch_add(1, Ordering::Relaxed);
+    let mut port = Port::new(0x60);
+    let byte: u8 = unsafe { port.read() };
+    mouse::handle_byte(byte);
+
+    unsafe {
+        PICS.lock()
+            .notify_end_of_interrupt(InterruptIndex::Mouse.as_u8());
     }
 }
 

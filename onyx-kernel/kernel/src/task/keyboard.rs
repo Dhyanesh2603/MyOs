@@ -14,6 +14,7 @@ pub enum InputEvent {
     Enter,
     Backspace,
     Tab,
+    Escape,
     CtrlC,
     CtrlL,
     ArrowUp,
@@ -53,6 +54,12 @@ pub(crate) fn add_scancode(scancode: u8) {
                     DecodedKey::Unicode('\t') => {
                         push_event(InputEvent::Tab);
                     }
+                    DecodedKey::Unicode('\x1b') => {
+                        push_event(InputEvent::Escape);
+                    }
+                    DecodedKey::RawKey(KeyCode::Escape) => {
+                        push_event(InputEvent::Escape);
+                    }
                     DecodedKey::Unicode(ch) if ch.is_ascii_graphic() || ch == ' ' => {
                         push_event(InputEvent::Char(ch));
                     }
@@ -76,6 +83,9 @@ pub(crate) fn add_serial_byte(byte: u8) {
         1 => {
             if byte == b'[' {
                 SERIAL_ESC_STATE.store(2, Ordering::Relaxed);
+            } else if byte == 0x1B {
+                SERIAL_ESC_STATE.store(0, Ordering::Relaxed);
+                push_event(InputEvent::Escape);
             } else {
                 SERIAL_ESC_STATE.store(0, Ordering::Relaxed);
             }
@@ -103,6 +113,10 @@ pub(crate) fn add_serial_byte(byte: u8) {
         0x20..=0x7E => push_event(InputEvent::Char(byte as char)),
         _ => {}
     }
+}
+
+pub fn try_pop_event() -> Option<InputEvent> {
+    INPUT_QUEUE.try_get().ok()?.pop()
 }
 
 pub struct InputStream {

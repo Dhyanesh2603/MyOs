@@ -5,7 +5,7 @@ use x86_64::structures::paging::{FrameAllocator, Mapper, Page, PageTableFlags, S
 use x86_64::VirtAddr;
 
 pub const HEAP_START: usize = 0x_4444_4444_0000;
-pub const HEAP_SIZE: usize = 2 * 1024 * 1024; // 2 MiB kernel heap
+pub const HEAP_SIZE: usize = 16 * 1024 * 1024; // 16 MiB kernel heap (supports GUI double-buffer + threads)
 
 #[global_allocator]
 static ALLOCATOR: LockedHeap = LockedHeap::empty();

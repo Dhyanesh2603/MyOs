@@ -3,7 +3,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use raw_cpuid::CpuId;
 
-use crate::{allocator, diskfs, fs, interrupts, memory, net, pci, syscall};
+use crate::{allocator, diskfs, fs, interrupts, memory, net, pci, scheduler, syscall};
 
 #[derive(Clone, Debug)]
 pub struct VfsStat {
@@ -49,7 +49,7 @@ pub fn normalize(path: &str) -> String {
 fn read_proc_file(name: &str) -> Result<String, &'static str> {
     match name {
         "version" => Ok(String::from(
-            "Onyx Kernel v1.0.0 x86_64-unknown-none #![no_std] Rust (Ring-0 + Ring-3)\n",
+            "Onyx Kernel v2.0.0 x86_64-unknown-none #![no_std] Rust (Ring-0 + Ring-3 + GUI + Net)\n",
         )),
         "uptime" => {
             let ticks = interrupts::ticks();
@@ -103,19 +103,47 @@ fn read_proc_file(name: &str) -> Result<String, &'static str> {
             Ok(out)
         }
         "net" => match net::info() {
-            Some(n) => Ok(format!(
-                "iface: e1000\nbdf: {:02x}:{:02x}.{}\nbar0: 0x{:x}\nmac: {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\nlink: {}\nip: {}.{}.{}.{}\ntx_packets: {}\n",
-                n.bdf.0,
-                n.bdf.1,
-                n.bdf.2,
-                n.bar0_phys,
-                n.mac[0], n.mac[1], n.mac[2], n.mac[3], n.mac[4], n.mac[5],
-                if n.link_up { "UP" } else { "DOWN" },
-                n.ip[0], n.ip[1], n.ip[2], n.ip[3],
-                n.tx_packets
-            )),
+            Some(n) => {
+                let mut out = format!(
+                    "iface: e1000\nbdf: {:02x}:{:02x}.{}\nbar0: 0x{:x}\nmac: {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\nlink: {}\nip: {}.{}.{}.{}\ngateway: {}.{}.{}.{}\ndns: {}.{}.{}.{}\ntx_packets: {}\nrx_packets: {}\n",
+                    n.bdf.0,
+                    n.bdf.1,
+                    n.bdf.2,
+                    n.bar0_phys,
+                    n.mac[0], n.mac[1], n.mac[2], n.mac[3], n.mac[4], n.mac[5],
+                    if n.link_up { "UP" } else { "DOWN" },
+                    n.ip[0], n.ip[1], n.ip[2], n.ip[3],
+                    n.gateway[0], n.gateway[1], n.gateway[2], n.gateway[3],
+                    n.dns[0], n.dns[1], n.dns[2], n.dns[3],
+                    n.tx_packets,
+                    n.rx_packets
+                );
+                for (ip, mac) in net::arp_table() {
+                    out.push_str(&format!(
+                        "arp: {}.{}.{}.{} -> {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\n",
+                        ip[0], ip[1], ip[2], ip[3],
+                        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
+                    ));
+                }
+                Ok(out)
+            }
             None => Ok(String::from("iface: none\n")),
         },
+        "sched" => {
+            let mut out = format!("context_switches: {}\n", scheduler::context_switches());
+            for t in scheduler::snapshot() {
+                out.push_str(&format!(
+                    "tid={} name={} state={} prio={} ticks={} switches={}\n",
+                    t.tid,
+                    t.name,
+                    t.state.as_str(),
+                    t.priority,
+                    t.ticks,
+                    t.switches
+                ));
+            }
+            Ok(out)
+        }
         _ => Err("no such virtual file in /proc"),
     }
 }
@@ -129,12 +157,12 @@ pub fn ls(path: Option<&str>) -> Result<Vec<(String, bool, usize)>, &'static str
     if norm == "/" {
         let mut entries = fs::ls(Some("/"))?;
         entries.push((String::from("disk"), true, 0));
-        entries.push((String::from("proc"), true, 6));
+        entries.push((String::from("proc"), true, 7));
         return Ok(entries);
     }
 
     if norm == "/proc" {
-        let names = ["cpuinfo", "meminfo", "net", "pci", "uptime", "version"];
+        let names = ["cpuinfo", "meminfo", "net", "pci", "sched", "uptime", "version"];
         let mut out = Vec::new();
         for name in names {
             let size = read_proc_file(name).map(|s| s.len()).unwrap_or(0);
@@ -252,7 +280,7 @@ pub fn stat(path: &str) -> Result<VfsStat, &'static str> {
         return Ok(VfsStat {
             path: norm,
             kind: "dir",
-            size: 6,
+            size: 7,
             mount: "procfs",
         });
     }

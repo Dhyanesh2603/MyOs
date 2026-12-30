@@ -5,7 +5,11 @@ use x86_64::instructions::interrupts;
 use x86_64::structures::idt::InterruptStackFrame;
 use x86_64::PrivilegeLevel;
 
-use crate::{allocator, interrupts as irq, memory, rtc, usermode, vfs};
+use crate::{
+    allocator, framebuffer, interrupts as irq, memory, net, process, rtc, scheduler,
+    task::keyboard::{self, InputEvent},
+    usermode, vfs,
+};
 
 pub const SYS_EXIT: u64 = 0;
 pub const SYS_WRITE: u64 = 1;
@@ -17,6 +21,12 @@ pub const SYS_SLEEP: u64 = 6;
 pub const SYS_FILE_READ: u64 = 7;
 pub const SYS_FILE_WRITE: u64 = 8;
 pub const SYS_SYSINFO: u64 = 9;
+pub const SYS_GETCHAR: u64 = 10;
+pub const SYS_YIELD: u64 = 11;
+pub const SYS_NET_PING: u64 = 12;
+pub const SYS_LIST_DIR: u64 = 13;
+pub const SYS_PROC_COUNT: u64 = 14;
+pub const SYS_FB_INFO: u64 = 15;
 
 static SYSCALL_COUNT: AtomicU64 = AtomicU64::new(0);
 
@@ -101,13 +111,10 @@ fn dispatch_common(num: u64, arg0: u64, arg1: u64, from_user: bool) -> u64 {
         SYS_TIME_EPOCH => rtc::read_datetime().to_unix_epoch(),
         SYS_SLEEP => {
             let ticks = arg0.min(50);
-            // Avoid enabling interrupts when invoked from Ring-0 inside without_interrupts().
             if !from_user || ticks == 0 {
                 return ticks;
             }
             let start = irq::ticks();
-            // IDT vector 0x80 is an interrupt gate (IF=0 on entry); enable interrupts around hlt
-            // so PIT IRQ0 can advance the tick counter while sleeping.
             while irq::ticks().wrapping_sub(start) < ticks {
                 interrupts::enable_and_hlt();
                 interrupts::disable();
@@ -157,7 +164,75 @@ fn dispatch_common(num: u64, arg0: u64, arg1: u64, from_user: bool) -> u64 {
                 Err(_) => u64::MAX,
             }
         }
-        SYS_SYSINFO => 0x0001_0000, // v1.0.0 encoded as (major << 16) | (minor << 8) | patch
+        SYS_SYSINFO => 0x0002_0000, // v2.0.0 encoded as (major << 16) | (minor << 8) | patch
+        SYS_GETCHAR => match keyboard::try_pop_event() {
+            Some(InputEvent::Char(c)) => c as u64,
+            Some(InputEvent::Enter) => b'\n' as u64,
+            Some(InputEvent::Backspace) => 8,
+            Some(InputEvent::Escape) => 27,
+            _ => u64::MAX,
+        },
+        SYS_YIELD => {
+            if from_user {
+                scheduler::yield_now();
+            }
+            scheduler::context_switches()
+        }
+        SYS_NET_PING => {
+            let ip = [
+                ((arg0 >> 24) & 0xFF) as u8,
+                ((arg0 >> 16) & 0xFF) as u8,
+                ((arg0 >> 8) & 0xFF) as u8,
+                (arg0 & 0xFF) as u8,
+            ];
+            let seq = (arg1 & 0xFFFF) as u16;
+            if from_user {
+                interrupts::enable();
+                let res = net::icmp_ping(ip, seq);
+                interrupts::disable();
+                match res {
+                    Ok(rep) => rep.rtt_ticks,
+                    Err(_) => u64::MAX,
+                }
+            } else {
+                // Ring-0 invoke() runs inside without_interrupts(); just poll non-blocking.
+                match net::send_arp_request(ip) {
+                    Ok(tx) => tx,
+                    Err(_) => u64::MAX,
+                }
+            }
+        }
+        SYS_LIST_DIR => {
+            if !from_user {
+                return u64::MAX;
+            }
+            let path = read_user_str(arg0, arg1, true).unwrap_or("/");
+            match vfs::ls(Some(path)) {
+                Ok(entries) => {
+                    let mut out = alloc::string::String::new();
+                    for (name, is_dir, _) in entries {
+                        out.push_str(&name);
+                        if is_dir {
+                            out.push('/');
+                        }
+                        out.push('\n');
+                    }
+                    let max_copy = 4096usize - 64;
+                    let take = out.len().min(max_copy);
+                    let dst = (usermode::USER_SHARED_PAGE + 64) as *mut u8;
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(out.as_ptr(), dst, take);
+                    }
+                    take as u64
+                }
+                Err(_) => u64::MAX,
+            }
+        }
+        SYS_PROC_COUNT => process::list_processes().len() as u64,
+        SYS_FB_INFO => match framebuffer::fb_info() {
+            Some(info) => ((info.width as u64) << 32) | (info.height as u64),
+            None => 0,
+        },
         _ => u64::MAX,
     }
 }

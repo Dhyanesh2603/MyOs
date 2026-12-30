@@ -96,7 +96,7 @@ impl FrameBufferWriter {
         self.fill_rect(0, STATUS_BAR_HEIGHT - 1, w, 1, COLOR_COBALT);
 
         let y = (STATUS_BAR_HEIGHT - 1 - GLYPH_SIZE) / 2;
-        self.draw_text_at(BORDER_PADDING, y, "ONYX KERNEL v1.0.0", COLOR_CRISP_FG, COLOR_SURFACE);
+        self.draw_text_at(BORDER_PADDING, y, "ONYX KERNEL v2.0.0", COLOR_CRISP_FG, COLOR_SURFACE);
         self.draw_text_at(BORDER_PADDING + 20 * GLYPH_SIZE, y, mem_str, COLOR_EMERALD, COLOR_SURFACE);
 
         let mut buf = [0u8; 64];
@@ -222,7 +222,7 @@ impl FrameBufferWriter {
         let format = self.info.pixel_format;
         let _ = writeln!(
             self,
-            "  Onyx Kernel v1.0.0  |  x86_64 Bare-Metal  |  {}x{} {:?}",
+            "  Onyx Kernel v2.0.0  |  x86_64 Bare-Metal  |  {}x{} {:?}",
             width, height, format
         );
         self.fg = COLOR_COBALT;
@@ -478,6 +478,19 @@ pub fn draw_graphics_demo() {
     interrupts::without_interrupts(|| {
         if let Some(writer) = WRITER.lock().as_mut() {
             writer.draw_graphics_demo();
+        }
+    });
+}
+
+pub fn fb_info() -> Option<FrameBufferInfo> {
+    interrupts::without_interrupts(|| WRITER.lock().as_ref().map(|w| w.info))
+}
+
+pub fn blit_backbuffer(src: &[u8]) {
+    interrupts::without_interrupts(|| {
+        if let Some(writer) = WRITER.lock().as_mut() {
+            let len = src.len().min(writer.framebuffer.len());
+            writer.framebuffer[..len].copy_from_slice(&src[..len]);
         }
     });
 }
